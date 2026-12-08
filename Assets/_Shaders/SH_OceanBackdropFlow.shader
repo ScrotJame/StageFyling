@@ -153,15 +153,18 @@ Shader "StageFlying/OceanBackdropFlow"
                 float inner = saturate(1.0 - ang / max(radius, 1e-3)) * 0.35;
                 float flash = smoothstep(0.75, 0.95, phase) * (1.0 - smoothstep(0.95, 1.0, phase));
 
-                // radial foam/spray streaks around the performer's actual water entry point
+                // radial foam/spray streaks around the performer's actual water entry point (NaN-safe & seamless)
                 float spray = 0.0;
                 if (plungeAmt > 0.001)
                 {
                     float3 refUp = abs(axis.y) < 0.95 ? float3(0, 1, 0) : float3(1, 0, 0);
                     float3 tU = normalize(cross(refUp, axis));
                     float3 tV = cross(axis, tU);
-                    float theta = atan2(dot(dir, tV), dot(dir, tU));
-                    float rays = Noise(float2(theta * 5.0, ang * 7.0 - phase * 11.0));
+                    float pu = dot(dir, tU);
+                    float pv = dot(dir, tV);
+                    float rad2 = pu * pu + pv * pv;
+                    float2 radialUnit = rad2 > 1e-8 ? float2(pu, pv) * rsqrt(rad2) : float2(1, 0);
+                    float rays = Noise(radialUnit * 3.0 + float2(0, ang * 7.0 - phase * 11.0));
                     float secondRing = exp(-pow((ang - radius * 0.62) / 0.11, 2.0));
                     spray = (pow(saturate(rays), 2.0) * (ring * 1.4 + secondRing * 0.9 + inner * 0.6)) * plungeAmt * env;
                 }

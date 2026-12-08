@@ -15,6 +15,7 @@ namespace StageFlying
         const float PlungeEnd = 8.3f;
         const float SwimEnd = 23.5f;
         const float PrePlungeDuration = 0.65f;
+        const float PatternBlendDuration = 0.50f;
 
         [SerializeField] Pattern pattern = Pattern.DiveAndSwimCycle;
         [SerializeField, Range(0.25f, 2f), Tooltip("Playback speed multiplier for the mathematical trajectory.")]
@@ -28,6 +29,9 @@ namespace StageFlying
         bool _prePlunge;
         float _prePlungeT;
         Vector3 _prePlungeStart;
+        bool _patternBlend;
+        float _patternBlendT;
+        Vector3 _patternBlendStart;
         Vector3 _lastSample;
         bool _hasSample;
 
@@ -39,6 +43,12 @@ namespace StageFlying
                 if (pattern == value) return;
                 pattern = value;
                 _prePlunge = false;
+                if (_hasSample)
+                {
+                    _patternBlend = true;
+                    _patternBlendT = 0f;
+                    _patternBlendStart = _lastSample;
+                }
             }
         }
 
@@ -59,6 +69,7 @@ namespace StageFlying
         public void TriggerPlungeNow(Vector3 currentNormalised)
         {
             pattern = Pattern.DiveAndSwimCycle;
+            _patternBlend = false;
             _prePlunge = true;
             _prePlungeT = 0f;
             _prePlungeStart = ClampUnit(currentNormalised);
@@ -103,6 +114,15 @@ namespace StageFlying
             Vector3 result = pattern == Pattern.UnderwaterSwimOnly
                 ? EvaluateUnderwaterSwim(_time)
                 : EvaluateDiveCycle(Mathf.Repeat(_time, CycleDuration));
+
+            if (_patternBlend)
+            {
+                _patternBlendT += Mathf.Clamp(dt, 0f, 0.05f);
+                float u = Mathf.Clamp01(_patternBlendT / PatternBlendDuration);
+                result = Vector3.Lerp(_patternBlendStart, result, Quintic(u));
+                if (u >= 1f) _patternBlend = false;
+            }
+
             _lastSample = ClampUnit(result);
             return _lastSample;
         }

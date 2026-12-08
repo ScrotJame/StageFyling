@@ -43,6 +43,8 @@ namespace StageFlying.Show
         bool _userPaused, _wasLocked;
 
         public ClockSource Source { get => source; set => source = value; }
+        /// <summary>When true (e.g. interactive OceanPlungeController active), pauses sync without forcing director.Play().</summary>
+        public bool ExternalHold { get; set; }
         /// <summary>True while the director follows the OSC clock this frame.</summary>
         public bool Locked { get; private set; }
         public bool Paused => _userPaused;
@@ -85,7 +87,7 @@ namespace StageFlying.Show
             if (!director) return;
             director.extrapolationMode = DirectorWrapMode.Loop;
             director.timeUpdateMode = DirectorUpdateMode.GameTime;
-            if (director.state != PlayState.Playing) director.Play();
+            if (!ExternalHold && director.state != PlayState.Playing) director.Play();
         }
 
         public void TogglePause()
@@ -113,10 +115,13 @@ namespace StageFlying.Show
             Seeks = 0;
         }
 
-        void LateUpdate()
+        void LateUpdate() => StepSync();
+
+        public void StepSync()
         {
             Locked = false;
             if (!director || !director.playableAsset) return;
+            if (ExternalHold) { SetSpeed(1f); _wasLocked = false; return; }
             if (_userPaused) { SetSpeed(1f); return; }
 
             bool fresh = false;

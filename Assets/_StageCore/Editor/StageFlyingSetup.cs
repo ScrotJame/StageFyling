@@ -937,7 +937,7 @@ namespace StageFlying.EditorTools
             pso.FindProperty("artNet").objectReferenceValue = artNet;
             pso.ApplyModifiedPropertiesWithoutUndo();
 
-            AddPlungeDemo(performer, motion, showGo, state, director, env, bubbles, fish, camGo.transform, backdrop.transform, panel);
+            AddPlungeDemo(performer, motion, showGo, state, director, sync, env, bubbles, fish, camGo.transform, backdrop.transform, panel);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             var list = new System.Collections.Generic.List<EditorBuildSettingsScene> { new EditorBuildSettingsScene(ScenePath, true) };
@@ -1162,8 +1162,8 @@ namespace StageFlying.EditorTools
 
         static (MathFlightPilot, OceanPlungeController) AddPlungeDemo(
             GameObject performerGo, PerformerMotion motion, GameObject showGo, ShowSceneState state,
-            PlayableDirector director, StageEnvironment env, ParticleField bubbles, FishBoids fish,
-            Transform camLed, Transform backdrop, LiveControlPanel panel)
+            PlayableDirector director, ShowTimecodeSync sync, StageEnvironment env, ParticleField bubbles,
+            FishBoids fish, Transform camLed, Transform backdrop, LiveControlPanel panel)
         {
             var pilot = GetOrAddComponent<MathFlightPilot>(performerGo);
             SetRef(motion, "pilot", pilot);
@@ -1171,6 +1171,7 @@ namespace StageFlying.EditorTools
             var plunge = GetOrAddComponent<OceanPlungeController>(showGo);
             SetRef(plunge, "sceneState", state);
             SetRef(plunge, "director", director);
+            SetRef(plunge, "timecodeSync", sync);
             SetRef(plunge, "environment", env);
             SetRef(plunge, "bubbles", bubbles);
             SetRef(plunge, "fish", fish);
@@ -1212,6 +1213,8 @@ namespace StageFlying.EditorTools
 
             if (!state.TryGetComponent(out PlayableDirector director))
                 director = Object.FindFirstObjectByType<PlayableDirector>(inc);
+            if (!state.TryGetComponent(out ShowTimecodeSync sync))
+                sync = Object.FindFirstObjectByType<ShowTimecodeSync>(inc);
 
             ParticleField bubbles = null;
             var bubblesGo = GameObject.Find("VFX_InteractiveBubbles_8K");
@@ -1220,7 +1223,7 @@ namespace StageFlying.EditorTools
             Transform camLed = rig && rig.LedCamera ? rig.LedCamera.transform : GameObject.Find("Cam_LED")?.transform;
             Transform backdrop = GameObject.Find("OceanBackdrop")?.transform;
 
-            AddPlungeDemo(motion.gameObject, motion, state.gameObject, state, director, env, bubbles, fish, camLed, backdrop, panel);
+            AddPlungeDemo(motion.gameObject, motion, state.gameObject, state, director, sync, env, bubbles, fish, camLed, backdrop, panel);
             var scene = state.gameObject.scene;
             EditorSceneManager.MarkSceneDirty(scene);
             if (!string.IsNullOrEmpty(scene.path))

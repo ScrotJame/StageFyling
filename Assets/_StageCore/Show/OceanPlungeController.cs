@@ -35,6 +35,7 @@ namespace StageFlying.Show
         [Header("Targets")]
         [SerializeField] ShowSceneState sceneState;
         [SerializeField] PlayableDirector director;
+        [SerializeField] ShowTimecodeSync timecodeSync;
         [SerializeField] StageEnvironment environment;
         [SerializeField] ParticleField bubbles;
         [SerializeField] FishBoids fish;
@@ -70,10 +71,11 @@ namespace StageFlying.Show
         public void ConfigureForRuntime(
             ShowSceneState state, PlayableDirector playableDirector, StageEnvironment env,
             ParticleField bubbleField, FishBoids fishSchool, Transform viewerTransform,
-            Transform backdropTransform, MathFlightPilot flightPilot)
+            Transform backdropTransform, MathFlightPilot flightPilot, ShowTimecodeSync sync = null)
         {
             sceneState = state;
             director = playableDirector;
+            timecodeSync = sync;
             environment = env;
             bubbles = bubbleField;
             fish = fishSchool;
@@ -96,6 +98,7 @@ namespace StageFlying.Show
 
         void OnDisable()
         {
+            if (timecodeSync) timecodeSync.ExternalHold = false;
             ResetOverrides();
         }
 
@@ -124,8 +127,10 @@ namespace StageFlying.Show
             {
                 if (_wasInteractive || _plungeEnvelope > 0f || _ringActive)
                 {
+                    if (timecodeSync) timecodeSync.ExternalHold = false;
                     ResetOverrides();
-                    if (_pausedDirectorByUs && director)
+                    bool allowResume = !timecodeSync || (!timecodeSync.Paused && timecodeSync.Source != ShowTimecodeSync.ClockSource.OscTimecode);
+                    if (_pausedDirectorByUs && allowResume && director)
                         director.Play();
                     _pausedDirectorByUs = false;
                     _wasInteractive = false;
@@ -139,6 +144,7 @@ namespace StageFlying.Show
                 _hasPrevY = false;
             }
 
+            if (timecodeSync) timecodeSync.ExternalHold = true;
             if (director && director.state == PlayState.Playing)
             {
                 director.Pause();
@@ -223,7 +229,7 @@ namespace StageFlying.Show
                 }
             }
 
-            float activeIntensity = (_ringActive || _plungeEnvelope > 0.02f) ? _impactIntensity : 0f;
+            float activeIntensity = _impactIntensity * _plungeEnvelope;
 
             if (sceneState)
             {

@@ -48,6 +48,7 @@ namespace StageFlying.VFX
             _plungeIntensity = 0f;
             _plungeDirection = Vector3.forward;
             portal = 0f;
+            PushPlungeGlobals();
         }
 
         public void PushPlungeGlobals()

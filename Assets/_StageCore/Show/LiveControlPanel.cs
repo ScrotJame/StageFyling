@@ -157,21 +157,23 @@ namespace StageFlying.Show
                 if (pm != _shownPathMode)
                 {
                     _shownPathMode = pm;
-                    _pathLabel.text = pm == 0 ? "Dive + Swim" : pm == 1 ? "Swim Only" : "Tracker Only";
+                    _pathLabel.text = pm == 0 ? "Auto (Dive)" : pm == 1 ? "Math: Dive" : pm == 2 ? "Math: Swim" : "Tracker";
                 }
             }
         }
 
         int CurrentPathMode()
         {
-            if (performer && performer.Source == PerformerMotion.FlightSource.TrackerOnly) return 2;
-            return flightPilot && flightPilot.CurrentPattern == MathFlightPilot.Pattern.UnderwaterSwimOnly ? 1 : 0;
+            if (performer && performer.Source == PerformerMotion.FlightSource.TrackerOnly) return 3;
+            if (performer && performer.Source == PerformerMotion.FlightSource.MathPilot)
+                return flightPilot && flightPilot.CurrentPattern == MathFlightPilot.Pattern.UnderwaterSwimOnly ? 2 : 1;
+            return 0;
         }
 
         void CyclePathMode()
         {
             if (!performer || !flightPilot) return;
-            int next = (CurrentPathMode() + 1) % 3;
+            int next = (CurrentPathMode() + 1) % 4;
             if (next == 0)
             {
                 performer.Source = PerformerMotion.FlightSource.Auto;
@@ -179,7 +181,12 @@ namespace StageFlying.Show
             }
             else if (next == 1)
             {
-                performer.Source = PerformerMotion.FlightSource.Auto;
+                performer.Source = PerformerMotion.FlightSource.MathPilot;
+                flightPilot.CurrentPattern = MathFlightPilot.Pattern.DiveAndSwimCycle;
+            }
+            else if (next == 2)
+            {
+                performer.Source = PerformerMotion.FlightSource.MathPilot;
                 flightPilot.CurrentPattern = MathFlightPilot.Pattern.UnderwaterSwimOnly;
             }
             else
@@ -189,11 +196,10 @@ namespace StageFlying.Show
             RefreshStatus();
         }
 
-        void TriggerInstantPlunge()
+        public void TriggerInstantPlunge()
         {
             if (plunge) plunge.InteractiveMode = true;
-            if (performer && performer.Source == PerformerMotion.FlightSource.TrackerOnly)
-                performer.Source = PerformerMotion.FlightSource.Auto;
+            if (performer) performer.Source = PerformerMotion.FlightSource.MathPilot;
             if (flightPilot)
                 flightPilot.TriggerPlungeNow(flightPilot.LastNormalised);
             RefreshStatus();

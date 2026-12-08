@@ -5,6 +5,7 @@ using StageFlying.VFX;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Playables;
 
 namespace StageFlying.EditorTools.Tests
 {
@@ -334,6 +335,8 @@ namespace StageFlying.EditorTools.Tests
                 Assert.AreEqual(0f, bubbles.PlungeBurst, 1e-4f);
                 Assert.AreEqual(0f, env.PlungeIntensity, 1e-4f);
                 Assert.AreEqual(0f, state.portal, 1e-4f);
+                Assert.AreEqual(0f, Shader.GetGlobalVector("_StagePlunge").w, 1e-4f,
+                    "Disabling InteractiveMode must flush _StagePlunge.w = 0 to GPU immediately");
             }
             finally
             {
@@ -375,6 +378,155 @@ namespace StageFlying.EditorTools.Tests
             var soPanel = new SerializedObject(panel);
             Assert.IsNotNull(soPanel.FindProperty("plunge")?.objectReferenceValue, "LiveControlPanel.plunge not wired");
             Assert.IsNotNull(soPanel.FindProperty("flightPilot")?.objectReferenceValue, "LiveControlPanel.flightPilot not wired");
+            var soPlunge = new SerializedObject(plunge);
+            Assert.IsNotNull(soPlunge.FindProperty("timecodeSync")?.objectReferenceValue, "OceanPlungeController.timecodeSync not wired");
+        }
+
+        [Test]
+        public void PlungeController_WithShowTimecodeSync_HoldsDirectorPausedWithoutFight()
+        {
+            var go = new GameObject("TestSyncHold");
+            try
+            {
+                var state = go.AddComponent<ShowSceneState>();
+                var director = go.AddComponent<PlayableDirector>();
+                var timeline = AssetDatabase.LoadAssetAtPath<PlayableAsset>("Assets/_Show/TL_Show_60s.playable");
+                Assert.IsNotNull(timeline, "Precondition: TL_Show_60s.playable exists");
+                director.playableAsset = timeline;
+                director.Play();
+                Assert.AreEqual(PlayState.Playing, director.state);
+
+                var sync = go.AddComponent<ShowTimecodeSync>();
+                var soSync = new SerializedObject(sync);
+                soSync.FindProperty("director").objectReferenceValue = director;
+                soSync.ApplyModifiedPropertiesWithoutUndo();
+
+                var ctrl = go.AddComponent<OceanPlungeController>();
+                ctrl.ConfigureForRuntime(state, director, null, null, null, null, null, null, sync);
+                ctrl.InteractiveMode = true;
+
+                // Simulate Update (PlungeController) + LateUpdate (ShowTimecodeSync) over several frames
+                for (int i = 0; i < 5; i++)
+                {
+                    ctrl.StepSimulation(1f / 60f);
+                    sync.StepSync();
+                    Assert.IsTrue(sync.ExternalHold, "ShowTimecodeSync must be held while InteractiveMode is active");
+                    Assert.AreEqual(PlayState.Paused, director.state, "PlayableDirector must stay paused without fighting ShowTimecodeSync");
+                }
+
+                // Toggling InteractiveMode off releases hold and resumes director
+                ctrl.InteractiveMode = false;
+                ctrl.StepSimulation(1f / 60f);
+                sync.StepSync();
+                Assert.IsFalse(sync.ExternalHold);
+                Assert.AreEqual(PlayState.Playing, director.state);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void MathPilot_SwitchPatternMidFlight_IsContinuousWithoutTeleport()
+        {
+            var go = new GameObject("TestPatternSwitch");
+            try
+            {
+                var pilot = go.AddComponent<MathFlightPilot>();
+                pilot.CurrentPattern = MathFlightPilot.Pattern.DiveAndSwimCycle;
+                const float dt = 1f / 60f;
+                Vector3 pos = Vector3.zero;
+                // Step to apex (~6.8 s, high in Space)
+                for (int i = 0; i < 60 * 7 - 12; i++) pos = pilot.SampleNormalised(dt);
+                Assert.Greater(pos.y, 0.7f, "Precondition: high in Space before switching pattern");
+
+                pilot.CurrentPattern = MathFlightPilot.Pattern.UnderwaterSwimOnly;
+                float maxStep = 0f;
+                Vector3 prev = pos;
+                for (int i = 0; i < 60; i++)
+                {
+                    Vector3 cur = pilot.SampleNormalised(dt);
+                    maxStep = Mathf.Max(maxStep, Vector3.Distance(cur, prev));
+                    prev = cur;
+                }
+                Assert.LessOrEqual(maxStep, 0.12f, "Switching pattern mid-flight must blend smoothly without a teleport spike");
+                Assert.Less(prev.y, -0.05f, "Expected smooth arrival into underwater swim band");
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void PlungeController_PlungeIntensity_DecaysSmoothlyWithEnvelope()
+        {
+            var root = new GameObject("TestDecay");
+            try
+            {
+                var state = root.AddComponent<ShowSceneState>();
+                var env = root.AddComponent<StageEnvironment>();
+                var ctrl = root.AddComponent<OceanPlungeController>();
+                ctrl.ConfigureForRuntime(state, null, env, null, null, null, null, null);
+                ctrl.InteractiveMode = true;
+                ctrl.WaterSurfaceY = 3.8f;
+
+                PerformerState.Valid = true;
+                PerformerState.Position = new Vector3(0f, 4.4f, 0f);
+                PerformerState.Velocity = Vector3.zero;
+                ctrl.StepSimulation(1f / 60f);
+
+                PerformerState.Position = new Vector3(0f, 3.4f, 0f);
+                PerformerState.Velocity = new Vector3(0f, -6.5f, 0f);
+                ctrl.StepSimulation(1f / 60f);
+                float peakIntensity = env.PlungeIntensity;
+                Assert.Greater(peakIntensity, 0.7f);
+
+                // Step ~1.2 s: intensity must decay smoothly rather than staying pinned flat at peak
+                for (int i = 0; i < 72; i++) ctrl.StepSimulation(1f / 60f);
+                Assert.Less(env.PlungeIntensity, peakIntensity * 0.45f,
+                    "PlungeIntensity should decay smoothly with envelope rather than snapping after 2.9s");
+                Assert.Greater(env.PlungeIntensity, 0.05f, "Decay should still be smooth, not instant zero");
+            }
+            finally
+            {
+                PerformerState.Valid = false;
+                PerformerState.Velocity = Vector3.zero;
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void LiveControlPanel_TriggerPlunge_ForcesMathPilot()
+        {
+            var go = new GameObject("TestPanelMathForce");
+            try
+            {
+                var motion = go.AddComponent<PerformerMotion>();
+                var pilot = go.AddComponent<MathFlightPilot>();
+                var plunge = go.AddComponent<OceanPlungeController>();
+                var panel = go.AddComponent<LiveControlPanel>();
+
+                var soPanel = new SerializedObject(panel);
+                soPanel.FindProperty("performer").objectReferenceValue = motion;
+                soPanel.FindProperty("flightPilot").objectReferenceValue = pilot;
+                soPanel.FindProperty("plunge").objectReferenceValue = plunge;
+                soPanel.ApplyModifiedPropertiesWithoutUndo();
+
+                motion.Source = PerformerMotion.FlightSource.Auto;
+                plunge.InteractiveMode = false;
+
+                panel.TriggerInstantPlunge();
+                Assert.IsTrue(plunge.InteractiveMode, "Plunge button must activate InteractiveMode");
+                Assert.AreEqual(PerformerMotion.FlightSource.MathPilot, motion.Source,
+                    "Plunge [P] must force MathPilot so it works even when an OSC tracker is running");
+                Assert.IsTrue(pilot.IsPrePlungeLift);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
         }
     }
 }
