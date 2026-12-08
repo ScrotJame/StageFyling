@@ -224,14 +224,14 @@ namespace StageFlying
 
             transform.SetPositionAndRotation(renderPos, renderRot);
             Publish(renderPos, renderRot, dtFrame, useTracker || useMath, useMath);
-            PublishGestures(trackerLive);
+            PublishGestures();
         }
 
         /// <summary>Tracker pose / events (by name) -> GestureBus, event directions converted to world.</summary>
-        void PublishGestures(bool trackerLive)
+        void PublishGestures()
         {
             bool rx = receiver && receiver.isActiveAndEnabled;
-            GestureBus.SetPose(trackerLive && rx ? receiver.Pose : "");
+            GestureBus.SetPose(rx ? receiver.Pose : "");
             if (!rx) return;
             while (receiver.TryDequeueEvent(out string name, out Vector3 d))
             {

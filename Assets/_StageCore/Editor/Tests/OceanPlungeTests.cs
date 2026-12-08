@@ -550,9 +550,9 @@ namespace StageFlying.EditorTools.Tests
         }
 
         [Test]
-        public void FishBoids_WhenAutonomousSwim_IgnoresHandTrackerPosesAndSwipes()
+        public void FishBoids_WhenAutonomousSwim_StillReceivesHandTrackerPosesAndSwipes()
         {
-            var go = new GameObject("TestFishNoHand");
+            var go = new GameObject("TestFishWithHand");
             try
             {
                 var fish = go.AddComponent<FishBoids>();
@@ -563,13 +563,16 @@ namespace StageFlying.EditorTools.Tests
                 PerformerState.Velocity = new Vector3(0.2f, 0f, 0f);
                 PerformerState.Speed = 0.2f;
 
-                // Simulate active hand tracker sending fist pose and swipe2 event
+                // Hand tracker pose 'fist' must still drive fish gather even while performer swims autonomously
                 GestureBus.SetPose("fist");
-                GestureBus.Raise(new GestureEvent("swipe2", Vector3.right, 1.0));
                 for (int i = 0; i < 15; i++) fish.UpdateGesture(0.05f);
+                Assert.Greater(fish.RingAmount, 0.3f, "Hand tracker 'fist' pose must still control fish objects during autonomous swim");
 
-                Assert.AreEqual(0f, fish.RingAmount, 1e-3f, "Hand tracker 'fist' pose must be ignored during autonomous swim");
-                Assert.AreEqual(0f, fish.FlowAmount, 1e-3f, "Hand tracker 'swipe2' event must be ignored during autonomous swim");
+                // Hand tracker event 'swipe2' must still drive fish flow
+                GestureBus.SetPose("");
+                fish.HandleGestureEvent(new GestureEvent("swipe2", Vector3.right, 1.0));
+                for (int i = 0; i < 10; i++) fish.UpdateGesture(0.05f);
+                Assert.Greater(fish.FlowAmount, 0.3f, "Hand tracker 'swipe2' event must still control fish objects during autonomous swim");
             }
             finally
             {

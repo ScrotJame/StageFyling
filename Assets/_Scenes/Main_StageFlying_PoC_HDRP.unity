@@ -1908,7 +1908,6 @@ MonoBehaviour:
   swimDuration: 4
   swimBlendTime: 0.25
   swimEdge: 0.8
-  ignoreHandGesturesWhenAutonomous: 1
   followSwimmerWhenNoGesture: 1
   swimFollowSpeedThreshold: 1.1
   presence: 1

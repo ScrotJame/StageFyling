@@ -256,7 +256,10 @@ namespace StageFlying.VFX
 
         bool MeshesChanged()
         {
-            if (_meshes == null || _meshes.Length == 0) return true;
+            if (_meshes == null || _meshes.Length == 0 || _matrices == null || _matrices.Length != _meshes.Length
+                || _batchCount == null || _batchCount.Length != _meshes.Length
+                || _meshNormScales == null || _meshNormScales.Length != _meshes.Length)
+                return true;
             if (_lastNormalize != normalizeMeshSize) return true;
             int aLen = asteroidMeshes != null ? asteroidMeshes.Length : 0;
             int bLen = _lastAssignedMeshes != null ? _lastAssignedMeshes.Length : 0;
@@ -294,7 +297,10 @@ namespace StageFlying.VFX
 
             int count = resolved.Count;
             bool countChanged = _meshes == null || _meshes.Length != count;
-            if (countChanged)
+            bool needAlloc = countChanged || _matrices == null || _matrices.Length != count
+                || _batchCount == null || _batchCount.Length != count
+                || _meshNormScales == null || _meshNormScales.Length != count;
+            if (needAlloc)
             {
                 _meshes = new Mesh[count];
                 _meshNormScales = new float[count];
@@ -305,6 +311,7 @@ namespace StageFlying.VFX
             }
             for (int v = 0; v < count; v++)
             {
+                if (_matrices[v] == null) _matrices[v] = new Matrix4x4[MaxGround + MaxSky];
                 Mesh m = resolved[v];
                 _meshes[v] = m;
                 if (normalizeMeshSize && m)
