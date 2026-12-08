@@ -53,6 +53,7 @@ namespace StageFlying.VFX
         MaterialPropertyBlock _mpb;
         int _kInit, _kSim, _capacity;
         uint _frame;
+        float _plungeBurst;
 
         static readonly int IdParticles = Shader.PropertyToID("_Particles");
         static readonly int IdPresence = Shader.PropertyToID("_Presence");
@@ -61,6 +62,8 @@ namespace StageFlying.VFX
         /// <summary>Particles allocated in OnEnable; Count can go up to this without a reallocation.</summary>
         public int Capacity => _capacity;
         public float Presence { get => presence; set => presence = Mathf.Clamp01(value); }
+        /// <summary>High-speed ocean plunge cavitation burst (0..1), driven by OceanPlungeController.</summary>
+        public float PlungeBurst { get => _plungeBurst; set => _plungeBurst = Mathf.Clamp01(value); }
 
         void OnEnable()
         {
@@ -101,6 +104,7 @@ namespace StageFlying.VFX
             compute.SetFloat("_TrailRadius", trailRadius);
             compute.SetFloat("_WakeRadius", wakeRadius);
             compute.SetFloat("_WakeStrength", wakeStrength);
+            compute.SetFloat("_PlungeBurst", _plungeBurst);
             Vector3 center = transform.TransformPoint(boundsCenter);
             float front = center.z - boundsExtents.z;
             compute.SetVector("_TrailDepth", new Vector2(front + trailDepth.x, front + trailDepth.y));

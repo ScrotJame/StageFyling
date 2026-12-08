@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using StageFlying;
+using StageFlying.VFX;
 using UnityEngine;
 
 namespace StageFlying.EditorTools.Tests
@@ -132,6 +133,85 @@ namespace StageFlying.EditorTools.Tests
             }
             Vector3 hoverFwd = hoverRot * Vector3.forward;
             Assert.Greater(hoverFwd.y, 0.92f, "Expected upright posture when hovering gently in Space");
+        }
+
+        [Test]
+        public void StageEnvironment_PlungeGlobals_SetAndClearCleanly()
+        {
+            var go = new GameObject("TestEnv");
+            try
+            {
+                var env = go.AddComponent<StageEnvironment>();
+                env.PlungeDirection = new Vector3(0.5f, 0.1f, 0.8f);
+                env.PlungeIntensity = 0.85f;
+                env.PlungeEnvelope = 0.9f;
+                env.PushPlungeGlobals();
+
+                Vector4 g = Shader.GetGlobalVector("_StagePlunge");
+                Assert.AreEqual(0.85f, g.w, 1e-3f, "Expected _StagePlunge.w to carry PlungeIntensity");
+                Assert.AreEqual(1f, new Vector3(g.x, g.y, g.z).magnitude, 1e-3f, "Expected normalized direction");
+
+                env.ClearPlunge();
+                env.PushPlungeGlobals();
+                Vector4 cleared = Shader.GetGlobalVector("_StagePlunge");
+                Assert.AreEqual(0f, cleared.w, 1e-4f, "Expected ClearPlunge to zero _StagePlunge.w");
+                Assert.AreEqual(0f, env.PlungeEnvelope, 1e-4f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void ParticleField_PlungeBurst_ClampsToUnitRange()
+        {
+            var go = new GameObject("TestParticles");
+            try
+            {
+                var pf = go.AddComponent<ParticleField>();
+                pf.PlungeBurst = 2.5f;
+                Assert.AreEqual(1f, pf.PlungeBurst, 1e-4f);
+                pf.PlungeBurst = -0.5f;
+                Assert.AreEqual(0f, pf.PlungeBurst, 1e-4f);
+                pf.PlungeBurst = 0.65f;
+                Assert.AreEqual(0.65f, pf.PlungeBurst, 1e-4f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void FishBoids_PlungeShockwaveAndSlipstream_WorkWithoutHandGesture()
+        {
+            var go = new GameObject("TestFish");
+            try
+            {
+                var fish = go.AddComponent<FishBoids>();
+                fish.Presence = 1f;
+                fish.FollowSwimmerWhenNoGesture = true;
+                GestureBus.SetPose("");
+                PerformerState.Valid = true;
+                PerformerState.Velocity = new Vector3(3.2f, -0.5f, 0f);
+                PerformerState.Speed = PerformerState.Velocity.magnitude;
+
+                fish.TriggerPlungeShockwave(0.9f);
+                fish.UpdateGesture(0.15f);
+                Assert.Greater(fish.FlowAmount, 0.3f, "Expected plunge shockwave scatter to activate FlowAmount");
+
+                // After shockwave fades, fast horizontal/vertical swimming should drive slipstream without hand pose
+                for (int i = 0; i < 40; i++) fish.UpdateGesture(0.1f);
+                Assert.Greater(fish.FlowAmount, 0.3f, "Expected slipstream FollowFlight to stay active while swimming fast");
+            }
+            finally
+            {
+                PerformerState.Valid = false;
+                PerformerState.Velocity = Vector3.zero;
+                PerformerState.Speed = 0f;
+                Object.DestroyImmediate(go);
+            }
         }
     }
 }

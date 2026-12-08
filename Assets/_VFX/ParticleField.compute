@@ -44,6 +44,7 @@ float  _TrailRadius;
 float2 _TrailDepth;     // world z range (min, max) where trail bubbles spawn on the performer's sight line
 float  _WakeRadius;
 float  _WakeStrength;
+float  _PlungeBurst;
 
 float3 _CableA;         // already projected onto the dust depth by ParticleField.cs
 float3 _CableB;
@@ -97,7 +98,9 @@ void Spawn(inout Particle p, uint id, bool initial)
     }
     else
     {
-        bool trail = !initial && _PerformerPos.w > 0.5 && r < _TrailFraction * saturate(speed / max(_TrailSpeedRef, 1e-3));
+        float baseTrail = _TrailFraction * saturate(speed / max(_TrailSpeedRef, 1e-3));
+        float trailChance = lerp(baseTrail, 0.94, _PlungeBurst);
+        bool trail = !initial && _PerformerPos.w > 0.5 && r < trailChance;
         if (trail)
         {
             // Spawn right behind the performer's silhouette (seen from the sweet spot), at a
@@ -106,10 +109,14 @@ void Spawn(inout Particle p, uint id, bool initial)
             float sc;
             float3 c = PerformerShadowAtDepth(z, sc);
             PerformerShadow sh = GetPerformerShadow(c);
-            p.position = c + RandomInSphere(seed + 31U) * (_TrailRadius * sc);
-            p.velocity = -sh.velocity * 0.15 + (Hash3(seed + 41U) - 0.5) * 0.4;
-            p.maxLife *= 0.6;
-            p.size *= 0.8;
+            float3 offsetDir = RandomInSphere(seed + 31U);
+            float radiusScale = lerp(1.0, 1.45, _PlungeBurst);
+            p.position = c + offsetDir * (_TrailRadius * sc * radiusScale);
+            float3 radial = length(offsetDir) > 1e-3 ? normalize(offsetDir) : float3(0, 1, 0);
+            float3 plungeKick = float3(0, 5.2 * _PlungeBurst, 0) + float3(radial.x, abs(radial.y) * 0.6, radial.z) * (2.6 * _PlungeBurst);
+            p.velocity = -sh.velocity * lerp(0.15, 0.45, _PlungeBurst) + plungeKick + (Hash3(seed + 41U) - 0.5) * 0.4;
+            p.maxLife *= lerp(0.6, 0.38, _PlungeBurst);
+            p.size *= lerp(0.8, 1.45, _PlungeBurst);
         }
         else
         {
@@ -163,8 +170,9 @@ void Simulate(uint3 id : SV_DispatchThreadID)
         if (dist < radius && dist > 1e-4)
         {
             float k = 1.0 - dist / radius;
+            float wakeMul = 1.0 + _PlungeBurst * 2.5;
             // dragged along with the flyer + pushed out of the silhouette
-            v += (sh.velocity * 0.9 + d / dist * (0.5 + _PerformerVel.w * 0.6) * sh.scale) * (k * k * _WakeStrength * dt);
+            v += (sh.velocity * 0.9 + d / dist * (0.5 + _PerformerVel.w * 0.6 + _PlungeBurst * 3.0) * sh.scale) * (k * k * _WakeStrength * wakeMul * dt);
         }
     }
 
