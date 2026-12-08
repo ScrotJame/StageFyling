@@ -1167,6 +1167,10 @@ namespace StageFlying.EditorTools
         {
             var pilot = GetOrAddComponent<MathFlightPilot>(performerGo);
             SetRef(motion, "pilot", pilot);
+            var mso = new SerializedObject(motion);
+            var fs = mso.FindProperty("flightSource");
+            if (fs != null) fs.enumValueIndex = (int)PerformerMotion.FlightSource.MathPilot;
+            mso.ApplyModifiedPropertiesWithoutUndo();
 
             var plunge = GetOrAddComponent<OceanPlungeController>(showGo);
             SetRef(plunge, "sceneState", state);

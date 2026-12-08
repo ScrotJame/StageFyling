@@ -528,5 +528,58 @@ namespace StageFlying.EditorTools.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void PerformerMotion_FreeSwimIgnoresOsc_EvenWhenTrackerLive()
+        {
+            Assert.IsTrue(PerformerMotion.ShouldUseMathPilot(
+                PerformerMotion.FlightSource.MathPilot, trackerLive: true, hasPilot: true, inOcean: false, freeSwimIgnoresOsc: true),
+                "MathPilot source must always ignore OSC tracker");
+            Assert.IsTrue(PerformerMotion.ShouldUseMathPilot(
+                PerformerMotion.FlightSource.Auto, trackerLive: true, hasPilot: true, inOcean: true, freeSwimIgnoresOsc: true),
+                "Auto source must use MathPilot while swimming in Ocean even when OSC tracker is live");
+            Assert.IsFalse(PerformerMotion.ShouldUseMathPilot(
+                PerformerMotion.FlightSource.Auto, trackerLive: true, hasPilot: true, inOcean: false, freeSwimIgnoresOsc: true),
+                "Auto source in Space still allows live OSC tracker");
+
+            const string scenePath = "Assets/_Scenes/Main_StageFlying_PoC_HDRP.unity";
+            EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            var motion = Object.FindFirstObjectByType<PerformerMotion>(FindObjectsInactive.Include);
+            Assert.AreEqual(PerformerMotion.FlightSource.MathPilot, motion.Source,
+                "Main scene PerformerMotion should default to MathPilot so swimming is completely free even with OSC tracker running");
+        }
+
+        [Test]
+        public void FishBoids_WhenAutonomousSwim_IgnoresHandTrackerPosesAndSwipes()
+        {
+            var go = new GameObject("TestFishNoHand");
+            try
+            {
+                var fish = go.AddComponent<FishBoids>();
+                fish.Presence = 1f;
+                fish.FollowSwimmerWhenNoGesture = true;
+                PerformerState.Valid = true;
+                PerformerState.AutonomousSwim = true;
+                PerformerState.Velocity = new Vector3(0.2f, 0f, 0f);
+                PerformerState.Speed = 0.2f;
+
+                // Simulate active hand tracker sending fist pose and swipe2 event
+                GestureBus.SetPose("fist");
+                GestureBus.Raise(new GestureEvent("swipe2", Vector3.right, 1.0));
+                for (int i = 0; i < 15; i++) fish.UpdateGesture(0.05f);
+
+                Assert.AreEqual(0f, fish.RingAmount, 1e-3f, "Hand tracker 'fist' pose must be ignored during autonomous swim");
+                Assert.AreEqual(0f, fish.FlowAmount, 1e-3f, "Hand tracker 'swipe2' event must be ignored during autonomous swim");
+            }
+            finally
+            {
+                GestureBus.SetPose("");
+                PerformerState.Valid = false;
+                PerformerState.AutonomousSwim = false;
+                PerformerState.Velocity = Vector3.zero;
+                PerformerState.Speed = 0f;
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

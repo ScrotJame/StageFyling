@@ -880,7 +880,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StageFlying.PerformerMotion
   receiver: {fileID: 474747883}
   mapper: {fileID: 357719752}
-  flightSource: 0
+  flightSource: 2
+  freeSwimIgnoresOsc: 1
   pilot: {fileID: 468520916}
   restPosition: {x: 0, y: -0.2, z: 0}
   positionFilter:
@@ -1907,6 +1908,7 @@ MonoBehaviour:
   swimDuration: 4
   swimBlendTime: 0.25
   swimEdge: 0.8
+  ignoreHandGesturesWhenAutonomous: 1
   followSwimmerWhenNoGesture: 1
   swimFollowSpeedThreshold: 1.1
   presence: 1

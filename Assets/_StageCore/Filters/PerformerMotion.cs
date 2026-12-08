@@ -27,8 +27,18 @@ namespace StageFlying
         public static float Uprightness;     // 0 = body axis horizontal or head down, 1 = upright
         public static float Speed;           // |Velocity|
         public static bool Tracked;          // live tracker data (false = holding / waiting)
+        public static bool AutonomousSwim;   // true while MathFlightPilot drives autonomous flight/swimming
         public static bool Valid;            // a PerformerMotion is running
         // Hand gestures (pose / events by name): see GestureBus.
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics()
+        {
+            Position = Velocity = Vector3.zero;
+            Rotation = Quaternion.identity;
+            Pitch = Uprightness = Speed = 0f;
+            Tracked = AutonomousSwim = Valid = false;
+        }
 
         public static readonly int PosId = Shader.PropertyToID("_PerformerPos");
         public static readonly int VelId = Shader.PropertyToID("_PerformerVel");
@@ -43,7 +53,9 @@ namespace StageFlying
 
         [SerializeField] OscPerformerReceiver receiver;
         [SerializeField] StageCoordinateMapper mapper;
-        [SerializeField] FlightSource flightSource = FlightSource.Auto;
+        [SerializeField] FlightSource flightSource = FlightSource.MathPilot;
+        [SerializeField, Tooltip("Even in Auto mode, ignore OSC tracker while swimming underwater so swimming stays completely autonomous.")]
+        bool freeSwimIgnoresOsc = true;
         [SerializeField] MathFlightPilot pilot;
         [Tooltip("Normalised [-1, 1] position shown before the tracker sends its first sample (upright, facing the audience).")]
         [SerializeField] Vector3 restPosition = new Vector3(0f, -0.2f, 0f);
@@ -130,15 +142,24 @@ namespace StageFlying
             _lastSequence = 0;
         }
 
-        void OnDisable() { PerformerState.Valid = false; GestureBus.SetPose(""); }
+        void OnDisable() { PerformerState.Valid = false; PerformerState.AutonomousSwim = false; GestureBus.SetPose(""); }
+
+        public static bool ShouldUseMathPilot(FlightSource source, bool trackerLive, bool hasPilot, bool inOcean, bool freeSwimIgnoresOsc)
+        {
+            if (!hasPilot || source == FlightSource.TrackerOnly) return false;
+            if (source == FlightSource.MathPilot) return true;
+            return !trackerLive || (freeSwimIgnoresOsc && inOcean);
+        }
 
         void Update()
         {
             if (!mapper) return;
             float dtFrame = Mathf.Max(Time.deltaTime, 1e-4f);
             bool trackerLive = receiver && receiver.isActiveAndEnabled && receiver.IsTracking;
-            bool useTracker = flightSource != FlightSource.MathPilot && trackerLive;
-            bool useMath = !useTracker && flightSource != FlightSource.TrackerOnly && pilot && pilot.isActiveAndEnabled;
+            bool inOcean = StageFlying.VFX.StageEnvironment.CurrentOceanMix > 0.5f;
+            bool hasPilot = pilot && pilot.isActiveAndEnabled;
+            bool useMath = ShouldUseMathPilot(flightSource, trackerLive, hasPilot, inOcean, freeSwimIgnoresOsc);
+            bool useTracker = !useMath && trackerLive;
             UsingTracker = useTracker;
             UsingMathPilot = useMath;
             var kb = Keyboard.current;
@@ -203,7 +224,7 @@ namespace StageFlying
 
             transform.SetPositionAndRotation(renderPos, renderRot);
             Publish(renderPos, renderRot, dtFrame, useTracker || useMath, useMath);
-            PublishGestures(useTracker);
+            PublishGestures(trackerLive);
         }
 
         /// <summary>Tracker pose / events (by name) -> GestureBus, event directions converted to world.</summary>
@@ -325,6 +346,7 @@ namespace StageFlying
             PerformerState.Pitch = -Mathf.Asin(Mathf.Clamp(fwd.y, -1f, 1f)) * Mathf.Rad2Deg;
             PerformerState.Uprightness = Mathf.Clamp01(fwd.y);
             PerformerState.Tracked = tracked;
+            PerformerState.AutonomousSwim = useMath;
             PerformerState.Valid = true;
 
             Shader.SetGlobalVector(PerformerState.PosId, new Vector4(pos.x, pos.y, pos.z, 1f));

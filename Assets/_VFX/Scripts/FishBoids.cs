@@ -106,6 +106,8 @@ namespace StageFlying.VFX
         [SerializeField, Range(0.3f, 1f)] float swimEdge = 0.8f;
 
         [Header("Autonomous swimmer slipstream (no hand tracker needed)")]
+        [SerializeField, Tooltip("Ignore hand-tracker poses and swipe events while the performer is swimming autonomously via MathFlightPilot.")]
+        bool ignoreHandGesturesWhenAutonomous = true;
         [SerializeField, Tooltip("When no hand gesture pose is active, let fast swimming automatically guide the school along the swimmer's path.")]
         bool followSwimmerWhenNoGesture = true;
         [SerializeField, Tooltip("Minimum performer speed (m/s) before the school streams along with the swimmer.")]
@@ -229,7 +231,11 @@ namespace StageFlying.VFX
             return null;
         }
 
-        void OnGestureEvent(GestureEvent e) => _mixer.Trigger(BehaviourFor(e.Name), e.Direction);
+        void OnGestureEvent(GestureEvent e)
+        {
+            if (ignoreHandGesturesWhenAutonomous && PerformerState.AutonomousSwim) return;
+            _mixer.Trigger(BehaviourFor(e.Name), e.Direction);
+        }
 
         /// <summary>Radial shockwave scatter triggered when the performer plunges into the ocean.</summary>
         public void TriggerPlungeShockwave(float intensity)
@@ -245,9 +251,10 @@ namespace StageFlying.VFX
         {
             EnsureBuiltins();
             SyncBuiltins();
-            var pose = PerformerState.Valid ? BehaviourFor(GestureBus.Pose) : null;
+            bool ignoreHands = ignoreHandGesturesWhenAutonomous && PerformerState.AutonomousSwim;
+            var pose = (!ignoreHands && PerformerState.Valid) ? BehaviourFor(GestureBus.Pose) : null;
             if (!pose && followSwimmerWhenNoGesture && presence > 0.2f && PerformerState.Valid
-                && string.IsNullOrEmpty(GestureBus.Pose) && PerformerState.Speed >= swimFollowSpeedThreshold)
+                && (ignoreHands || string.IsNullOrEmpty(GestureBus.Pose)) && PerformerState.Speed >= swimFollowSpeedThreshold)
             {
                 pose = _builtinFollowSwim;
             }
