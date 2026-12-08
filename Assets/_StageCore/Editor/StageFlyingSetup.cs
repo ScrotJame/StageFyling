@@ -937,6 +937,8 @@ namespace StageFlying.EditorTools
             pso.FindProperty("artNet").objectReferenceValue = artNet;
             pso.ApplyModifiedPropertiesWithoutUndo();
 
+            AddPlungeDemo(performer, motion, showGo, state, director, env, bubbles, fish, camGo.transform, backdrop.transform, panel);
+
             EditorSceneManager.SaveScene(scene, ScenePath);
             var list = new System.Collections.Generic.List<EditorBuildSettingsScene> { new EditorBuildSettingsScene(ScenePath, true) };
             foreach (var s in EditorBuildSettings.scenes) if (s.path != ScenePath) list.Add(new EditorBuildSettingsScene(s.path, false));
@@ -1156,6 +1158,75 @@ namespace StageFlying.EditorTools
             }
             AssetDatabase.SaveAssets();
             Debug.Log($"[StageFlying] Asteroid prefabs built in {AsteroidPrefabsDir} and assigned to {fields.Length} AsteroidField(s).");
+        }
+
+        static (MathFlightPilot, OceanPlungeController) AddPlungeDemo(
+            GameObject performerGo, PerformerMotion motion, GameObject showGo, ShowSceneState state,
+            PlayableDirector director, StageEnvironment env, ParticleField bubbles, FishBoids fish,
+            Transform camLed, Transform backdrop, LiveControlPanel panel)
+        {
+            var pilot = GetOrAddComponent<MathFlightPilot>(performerGo);
+            SetRef(motion, "pilot", pilot);
+
+            var plunge = GetOrAddComponent<OceanPlungeController>(showGo);
+            SetRef(plunge, "sceneState", state);
+            SetRef(plunge, "director", director);
+            SetRef(plunge, "environment", env);
+            SetRef(plunge, "bubbles", bubbles);
+            SetRef(plunge, "fish", fish);
+            SetRef(plunge, "viewer", camLed);
+            SetRef(plunge, "backdrop", backdrop);
+            SetRef(plunge, "pilot", pilot);
+            var pso = new SerializedObject(plunge);
+            var im = pso.FindProperty("interactiveMode");
+            if (im != null) im.boolValue = true;
+            pso.ApplyModifiedPropertiesWithoutUndo();
+
+            if (panel)
+            {
+                SetRef(panel, "plunge", plunge);
+                SetRef(panel, "flightPilot", pilot);
+                EditorUtility.SetDirty(panel);
+            }
+            EditorUtility.SetDirty(motion);
+            EditorUtility.SetDirty(plunge);
+            return (pilot, plunge);
+        }
+
+        [MenuItem("StageFlying/Setup/6. Add Ocean Plunge & Math Pilot to open scene", priority = 16)]
+        public static void AddPlungeDemoToOpenScene()
+        {
+            const FindObjectsInactive inc = FindObjectsInactive.Include;
+            var motion = Object.FindFirstObjectByType<PerformerMotion>(inc);
+            var state = Object.FindFirstObjectByType<ShowSceneState>(inc);
+            var env = Object.FindFirstObjectByType<StageEnvironment>(inc);
+            var fish = Object.FindFirstObjectByType<FishBoids>(inc);
+            var panel = Object.FindFirstObjectByType<LiveControlPanel>(inc);
+            var rig = Object.FindFirstObjectByType<StageCameraRig>(inc);
+
+            if (!motion || !state)
+            {
+                Debug.LogError("[StageFlying] Open scene is missing PerformerMotion or ShowSceneState.");
+                return;
+            }
+
+            if (!state.TryGetComponent(out PlayableDirector director))
+                director = Object.FindFirstObjectByType<PlayableDirector>(inc);
+
+            ParticleField bubbles = null;
+            var bubblesGo = GameObject.Find("VFX_InteractiveBubbles_8K");
+            if (bubblesGo) bubbles = bubblesGo.GetComponent<ParticleField>();
+
+            Transform camLed = rig && rig.LedCamera ? rig.LedCamera.transform : GameObject.Find("Cam_LED")?.transform;
+            Transform backdrop = GameObject.Find("OceanBackdrop")?.transform;
+
+            AddPlungeDemo(motion.gameObject, motion, state.gameObject, state, director, env, bubbles, fish, camLed, backdrop, panel);
+            var scene = state.gameObject.scene;
+            EditorSceneManager.MarkSceneDirty(scene);
+            if (!string.IsNullOrEmpty(scene.path))
+                EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[StageFlying] MathFlightPilot + OceanPlungeController wired and saved in " + scene.name);
         }
     }
 }

@@ -2,6 +2,8 @@ using NUnit.Framework;
 using StageFlying;
 using StageFlying.Show;
 using StageFlying.VFX;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 namespace StageFlying.EditorTools.Tests
@@ -349,6 +351,30 @@ namespace StageFlying.EditorTools.Tests
             Assert.IsFalse(float.IsNaN(dir.x) || float.IsNaN(dir.y) || float.IsNaN(dir.z));
             Assert.AreEqual(1f, dir.magnitude, 1e-3f);
             Assert.Greater(dir.z, 0f);
+        }
+
+        [Test]
+        public void MainScene_HasWiredMathPilotAndOceanPlungeController()
+        {
+            const string scenePath = "Assets/_Scenes/Main_StageFlying_PoC_HDRP.unity";
+            var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            Assert.IsTrue(scene.IsValid(), "Failed to open main scene");
+
+            var motion = Object.FindFirstObjectByType<PerformerMotion>(FindObjectsInactive.Include);
+            var pilot = Object.FindFirstObjectByType<MathFlightPilot>(FindObjectsInactive.Include);
+            var plunge = Object.FindFirstObjectByType<OceanPlungeController>(FindObjectsInactive.Include);
+            var panel = Object.FindFirstObjectByType<LiveControlPanel>(FindObjectsInactive.Include);
+
+            Assert.IsNotNull(motion, "PerformerMotion missing");
+            Assert.IsNotNull(pilot, "MathFlightPilot missing in main scene");
+            Assert.IsNotNull(plunge, "OceanPlungeController missing in main scene");
+            Assert.IsNotNull(panel, "LiveControlPanel missing");
+            Assert.IsTrue(plunge.InteractiveMode, "Expected InteractiveMode enabled by default on this branch");
+            Assert.AreSame(pilot, motion.Pilot, "Expected PerformerMotion.pilot wired to MathFlightPilot");
+
+            var soPanel = new SerializedObject(panel);
+            Assert.IsNotNull(soPanel.FindProperty("plunge")?.objectReferenceValue, "LiveControlPanel.plunge not wired");
+            Assert.IsNotNull(soPanel.FindProperty("flightPilot")?.objectReferenceValue, "LiveControlPanel.flightPilot not wired");
         }
     }
 }

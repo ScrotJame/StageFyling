@@ -41,6 +41,7 @@ namespace StageFlying
             var rx = motion ? motion.Receiver : null;
             string src = motion == null ? "no PerformerMotion"
                 : motion.UsingTracker ? "<color=#5f5>OSC tracker</color>"
+                : motion.UsingMathPilot ? "<color=#5cf>math flight pilot</color>"
                 : motion.HasTrackerPose ? "<color=#f85>tracker lost (holding pose)</color>"
                 : "<color=#fc5>waiting for tracker (rest pose)</color>";
             string osc = rx ? $"udp:{rx.Port}  {rx.PacketRate:0} msg/s" : "no receiver";
