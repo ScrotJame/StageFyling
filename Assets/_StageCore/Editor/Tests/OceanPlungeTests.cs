@@ -232,6 +232,7 @@ namespace StageFlying.EditorTools.Tests
                 var ctrl = root.AddComponent<OceanPlungeController>();
                 ctrl.ConfigureForRuntime(state, null, env, bubbles, null, camGo.transform, null, null);
                 ctrl.InteractiveMode = true;
+                ctrl.AutoSwitchByAltitude = true;
                 ctrl.WaterSurfaceY = 3.8f;
 
                 PerformerState.Valid = true;
@@ -273,6 +274,7 @@ namespace StageFlying.EditorTools.Tests
                 var ctrl = root.AddComponent<OceanPlungeController>();
                 ctrl.ConfigureForRuntime(state, null, null, null, null, null, null, null);
                 ctrl.InteractiveMode = true;
+                ctrl.AutoSwitchByAltitude = true;
                 ctrl.WaterSurfaceY = 3.8f;
 
                 PerformerState.Valid = true;
@@ -317,6 +319,7 @@ namespace StageFlying.EditorTools.Tests
                 var ctrl = root.AddComponent<OceanPlungeController>();
                 ctrl.ConfigureForRuntime(state, null, env, bubbles, null, null, null, null);
                 ctrl.InteractiveMode = true;
+                ctrl.AutoSwitchByAltitude = true;
                 ctrl.WaterSurfaceY = 3.8f;
 
                 PerformerState.Valid = true;
@@ -470,6 +473,7 @@ namespace StageFlying.EditorTools.Tests
                 var ctrl = root.AddComponent<OceanPlungeController>();
                 ctrl.ConfigureForRuntime(state, null, env, null, null, null, null, null);
                 ctrl.InteractiveMode = true;
+                ctrl.AutoSwitchByAltitude = true;
                 ctrl.WaterSurfaceY = 3.8f;
 
                 PerformerState.Valid = true;
@@ -513,6 +517,10 @@ namespace StageFlying.EditorTools.Tests
                 soPanel.FindProperty("flightPilot").objectReferenceValue = pilot;
                 soPanel.FindProperty("plunge").objectReferenceValue = plunge;
                 soPanel.ApplyModifiedPropertiesWithoutUndo();
+
+                var soPlunge = new SerializedObject(plunge);
+                soPlunge.FindProperty("pilot").objectReferenceValue = pilot;
+                soPlunge.ApplyModifiedPropertiesWithoutUndo();
 
                 motion.Source = PerformerMotion.FlightSource.Auto;
                 plunge.InteractiveMode = false;
@@ -582,6 +590,147 @@ namespace StageFlying.EditorTools.Tests
                 PerformerState.Velocity = Vector3.zero;
                 PerformerState.Speed = 0f;
                 Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void PlungeController_ManualMode_DoesNotSwitchToOceanOnNormalMoonDescent()
+        {
+            var root = new GameObject("TestMoonStay");
+            try
+            {
+                var state = root.AddComponent<ShowSceneState>();
+                var env = root.AddComponent<StageEnvironment>();
+                var ctrl = root.AddComponent<OceanPlungeController>();
+                ctrl.ConfigureForRuntime(state, null, env, null, null, null, null, null);
+                ctrl.InteractiveMode = true;
+                ctrl.AutoSwitchByAltitude = false;
+                ctrl.WaterSurfaceY = 3.8f;
+
+                PerformerState.Valid = true;
+                PerformerState.Position = new Vector3(0f, 5.0f, 0f);
+                PerformerState.Velocity = Vector3.zero;
+                ctrl.StepSimulation(1f / 60f);
+                Assert.IsFalse(ctrl.InOcean, "Precondition: start in Space/Moon");
+
+                // Drop steeply down near moon ground WITHOUT pressing the switch-to-ocean button
+                PerformerState.Position = new Vector3(0f, 1.5f, 0f);
+                PerformerState.Velocity = new Vector3(0f, -6.5f, 0f);
+                ctrl.StepSimulation(1f / 60f);
+
+                Assert.IsFalse(ctrl.InOcean, "Descending on Moon must NOT switch to Ocean unless button was triggered");
+                Assert.AreEqual(0f, ctrl.PlungeEnvelope, 1e-4f, "No ocean splash should fire during normal Moon movement");
+            }
+            finally
+            {
+                PerformerState.Valid = false;
+                PerformerState.Velocity = Vector3.zero;
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void PlungeController_ButtonTriggeredPlunge_SwitchesToOceanAndStaysUnderwater()
+        {
+            var root = new GameObject("TestButtonPlunge");
+            try
+            {
+                var mapper = root.AddComponent<StageCoordinateMapper>();
+                var pilot = root.AddComponent<MathFlightPilot>();
+                pilot.CurrentPattern = MathFlightPilot.Pattern.SpaceFlightOnly;
+                var state = root.AddComponent<ShowSceneState>();
+                var env = root.AddComponent<StageEnvironment>();
+                var bubbles = root.AddComponent<ParticleField>();
+                var ctrl = root.AddComponent<OceanPlungeController>();
+                ctrl.ConfigureForRuntime(state, null, env, bubbles, null, null, null, pilot);
+                ctrl.InteractiveMode = true;
+                ctrl.AutoSwitchByAltitude = false;
+                ctrl.WaterSurfaceY = 3.8f;
+
+                const float dt = 1f / 60f;
+                PerformerState.Valid = true;
+                Vector3 prevPos = mapper.NormalisedToWorld(pilot.SampleNormalised(0f));
+                PerformerState.Position = prevPos;
+                PerformerState.Velocity = Vector3.zero;
+                ctrl.StepSimulation(dt);
+                Assert.IsFalse(ctrl.InOcean, "Should start in Space/Moon");
+
+                // Click dedicated button to switch to Ocean with plunge action
+                ctrl.RequestPlungeToOcean();
+
+                bool sawPlungeBurst = false;
+                for (int i = 0; i < 60 * 5; i++)
+                {
+                    Vector3 curPos = mapper.NormalisedToWorld(pilot.SampleNormalised(dt));
+                    PerformerState.Velocity = (curPos - prevPos) / dt;
+                    PerformerState.Speed = PerformerState.Velocity.magnitude;
+                    PerformerState.Position = curPos;
+                    prevPos = curPos;
+                    ctrl.StepSimulation(dt);
+                    if (ctrl.PlungeEnvelope > 0.7f) sawPlungeBurst = true;
+                }
+
+                Assert.IsTrue(sawPlungeBurst, "Button-triggered switch to Ocean must execute high-speed plunge burst");
+                Assert.IsTrue(ctrl.InOcean, "Environment must now be Ocean");
+                Assert.AreEqual(MathFlightPilot.Pattern.UnderwaterSwimOnly, pilot.CurrentPattern,
+                    "After plunge completes, performer should swim freely underwater without auto-returning to Space");
+            }
+            finally
+            {
+                PerformerState.Valid = false;
+                PerformerState.Velocity = Vector3.zero;
+                PerformerState.Speed = 0f;
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void PlungeController_ButtonTriggeredReturn_SwitchesBackToSpaceAndStays()
+        {
+            var root = new GameObject("TestButtonReturn");
+            try
+            {
+                var mapper = root.AddComponent<StageCoordinateMapper>();
+                var pilot = root.AddComponent<MathFlightPilot>();
+                pilot.CurrentPattern = MathFlightPilot.Pattern.UnderwaterSwimOnly;
+                var state = root.AddComponent<ShowSceneState>();
+                var env = root.AddComponent<StageEnvironment>();
+                var ctrl = root.AddComponent<OceanPlungeController>();
+                ctrl.ConfigureForRuntime(state, null, env, null, null, null, null, pilot);
+                ctrl.InteractiveMode = true;
+                ctrl.AutoSwitchByAltitude = false;
+                ctrl.WaterSurfaceY = 3.8f;
+
+                const float dt = 1f / 60f;
+                PerformerState.Valid = true;
+                Vector3 prevPos = mapper.NormalisedToWorld(pilot.SampleNormalised(0f));
+                PerformerState.Position = prevPos;
+                PerformerState.Velocity = Vector3.zero;
+                ctrl.StepSimulation(dt);
+                Assert.IsTrue(ctrl.InOcean, "Precondition: start underwater");
+
+                // Click dedicated button to return to Moon/Space
+                ctrl.RequestReturnToSpace();
+                for (int i = 0; i < 60 * 3; i++)
+                {
+                    Vector3 curPos = mapper.NormalisedToWorld(pilot.SampleNormalised(dt));
+                    PerformerState.Velocity = (curPos - prevPos) / dt;
+                    PerformerState.Speed = PerformerState.Velocity.magnitude;
+                    PerformerState.Position = curPos;
+                    prevPos = curPos;
+                    ctrl.StepSimulation(dt);
+                }
+
+                Assert.IsFalse(ctrl.InOcean, "Environment must return to Space/Moon after button press");
+                Assert.AreEqual(MathFlightPilot.Pattern.SpaceFlightOnly, pilot.CurrentPattern,
+                    "Performer should stay soaring in Space/Moon after returning");
+            }
+            finally
+            {
+                PerformerState.Valid = false;
+                PerformerState.Velocity = Vector3.zero;
+                PerformerState.Speed = 0f;
+                Object.DestroyImmediate(root);
             }
         }
     }

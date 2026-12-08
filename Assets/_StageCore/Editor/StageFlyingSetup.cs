@@ -1166,6 +1166,11 @@ namespace StageFlying.EditorTools
             FishBoids fish, Transform camLed, Transform backdrop, LiveControlPanel panel)
         {
             var pilot = GetOrAddComponent<MathFlightPilot>(performerGo);
+            var pilotSo = new SerializedObject(pilot);
+            var pat = pilotSo.FindProperty("pattern");
+            if (pat != null) pat.enumValueIndex = (int)MathFlightPilot.Pattern.SpaceFlightOnly;
+            pilotSo.ApplyModifiedPropertiesWithoutUndo();
+
             SetRef(motion, "pilot", pilot);
             var mso = new SerializedObject(motion);
             var fs = mso.FindProperty("flightSource");
@@ -1185,6 +1190,8 @@ namespace StageFlying.EditorTools
             var pso = new SerializedObject(plunge);
             var im = pso.FindProperty("interactiveMode");
             if (im != null) im.boolValue = true;
+            var autoSw = pso.FindProperty("autoSwitchByAltitude");
+            if (autoSw != null) autoSw.boolValue = false;
             pso.ApplyModifiedPropertiesWithoutUndo();
 
             if (panel)

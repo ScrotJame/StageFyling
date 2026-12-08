@@ -13,8 +13,10 @@ namespace StageFlying.Show
     public sealed class OceanPlungeController : MonoBehaviour
     {
         [Header("Mode")]
-        [SerializeField, Tooltip("On: performer altitude & plunge speed drive Space <-> Ocean directly (pauses Timeline). Off: Timeline 60s drives the show.")]
+        [SerializeField, Tooltip("On: interactive environment mode (pauses Timeline 60s). Off: Timeline 60s drives the show.")]
         bool interactiveMode = true;
+        [SerializeField, Tooltip("Off (default): stay in Moon/Space or Ocean until the dedicated switch button/key is pressed (which triggers the plunge/ascent action). On: automatically switch whenever crossing waterSurfaceY.")]
+        bool autoSwitchByAltitude = false;
 
         [Header("Surface & Plunge Thresholds")]
         [SerializeField, Tooltip("Virtual sea surface height in stage world metres (stage spans 0..8 m).")]
@@ -56,6 +58,8 @@ namespace StageFlying.Show
         Vector3 _impactDir = Vector3.forward;
         bool _wasInteractive;
         bool _pausedDirectorByUs;
+        bool _pendingToOcean;
+        bool _pendingToSpace;
 
         public bool InteractiveMode
         {
@@ -63,10 +67,42 @@ namespace StageFlying.Show
             set => interactiveMode = value;
         }
 
+        public bool AutoSwitchByAltitude
+        {
+            get => autoSwitchByAltitude;
+            set => autoSwitchByAltitude = value;
+        }
+
         public bool InOcean => _inOcean;
+        public bool IsTransitionPending => _pendingToOcean || _pendingToSpace;
         public float WaterSurfaceY { get => waterSurfaceY; set => waterSurfaceY = value; }
         public float PlungeEnvelope => _plungeEnvelope;
         public Vector3 LastImpactDirection => _impactDir;
+
+        /// <summary>Switches from Moon/Space into Ocean by launching the performer into a high-speed plunge.</summary>
+        public void RequestPlungeToOcean()
+        {
+            interactiveMode = true;
+            _pendingToOcean = true;
+            _pendingToSpace = false;
+            if (pilot) pilot.TriggerPlungeToOcean(pilot.LastNormalised);
+        }
+
+        /// <summary>Switches from Ocean back to Moon/Space by surging the performer upward out of the water.</summary>
+        public void RequestReturnToSpace()
+        {
+            interactiveMode = true;
+            _pendingToSpace = true;
+            _pendingToOcean = false;
+            if (pilot) pilot.TriggerAscentToSpace(pilot.LastNormalised);
+        }
+
+        /// <summary>Dedicated environment toggle: Space -> Ocean with plunge, or Ocean -> Space with upward ascent.</summary>
+        public void ToggleEnvironmentWithAction()
+        {
+            if (_inOcean || _pendingToOcean) RequestReturnToSpace();
+            else RequestPlungeToOcean();
+        }
 
         public void ConfigureForRuntime(
             ShowSceneState state, PlayableDirector playableDirector, StageEnvironment env,
@@ -94,6 +130,8 @@ namespace StageFlying.Show
             _ringActive = false;
             _ringTime = 0f;
             _impactDir = Vector3.forward;
+            _pendingToOcean = false;
+            _pendingToSpace = false;
         }
 
         void OnDisable()
@@ -158,42 +196,71 @@ namespace StageFlying.Show
 
                 if (!_hasPrevY)
                 {
-                    _inOcean = pos.y < waterSurfaceY;
+                    _inOcean = autoSwitchByAltitude
+                        ? pos.y < waterSurfaceY
+                        : (pilot && pilot.CurrentPattern == MathFlightPilot.Pattern.UnderwaterSwimOnly);
                     _oceanMix = _inOcean ? 1f : 0f;
                     _prevY = pos.y;
                     _hasPrevY = true;
                 }
 
-                // When TriggerPlungeNow lifts the performer up out of deep water, switch back to Space smoothly.
+                // When RequestPlungeToOcean lifts the performer up from deep water, clear back to Space on ascent.
                 if (pilot && pilot.IsPrePlungeLift && pos.y > waterSurfaceY)
                     _inOcean = false;
 
-                if (!_inOcean)
+                if (autoSwitchByAltitude)
                 {
-                    bool crossedDown = _prevY >= waterSurfaceY && pos.y < waterSurfaceY;
-                    if (crossedDown && vel.y <= -minPlungeSpeed)
+                    if (!_inOcean)
                     {
-                        float intensity = Mathf.Clamp(Mathf.InverseLerp(1.5f, 7.0f, -vel.y), 0.35f, 1f);
-                        EnterOceanWithImpact(pos, intensity, triggerFishShockwave: true);
-                    }
-                    else if (pos.y < waterSurfaceY - hysteresis)
-                    {
-                        _inOcean = true;
-                        if (vel.y < -0.8f)
+                        bool crossedDown = _prevY >= waterSurfaceY && pos.y < waterSurfaceY;
+                        if (crossedDown && vel.y <= -minPlungeSpeed)
                         {
-                            float mild = Mathf.Clamp(Mathf.InverseLerp(0.5f, 4.5f, -vel.y), 0.2f, 0.5f);
-                            TriggerSurfaceRing(pos, mild, envelopeBoost: mild * 0.6f);
+                            float intensity = Mathf.Clamp(Mathf.InverseLerp(1.5f, 7.0f, -vel.y), 0.35f, 1f);
+                            EnterOceanWithImpact(pos, intensity, triggerFishShockwave: true);
+                        }
+                        else if (pos.y < waterSurfaceY - hysteresis)
+                        {
+                            _inOcean = true;
+                            if (vel.y < -0.8f)
+                            {
+                                float mild = Mathf.Clamp(Mathf.InverseLerp(0.5f, 4.5f, -vel.y), 0.2f, 0.5f);
+                                TriggerSurfaceRing(pos, mild, envelopeBoost: mild * 0.6f);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        float exitY = waterSurfaceY + hysteresis + 0.10f;
+                        if (pos.y > exitY)
+                        {
+                            _inOcean = false;
+                            if (vel.y >= 1.8f)
+                                TriggerSurfaceRing(pos, 0.45f, envelopeBoost: 0.35f);
                         }
                     }
                 }
                 else
                 {
-                    float exitY = waterSurfaceY + hysteresis + 0.10f;
-                    if (pos.y > exitY)
+                    // Manual / button-driven environment switching: stay in Space or Ocean until triggered.
+                    if (_pendingToOcean)
                     {
-                        _inOcean = false;
-                        if (vel.y >= 1.8f)
-                            TriggerSurfaceRing(pos, 0.45f, envelopeBoost: 0.35f);
+                        bool plungingDown = (pilot == null || !pilot.IsPrePlungeLift) && vel.y < -0.5f;
+                        bool crossedDown = _prevY >= waterSurfaceY && pos.y < waterSurfaceY;
+                        if (plungingDown && (crossedDown || pos.y < waterSurfaceY - hysteresis))
+                        {
+                            float intensity = Mathf.Clamp(Mathf.InverseLerp(1.5f, 7.0f, -vel.y), 0.45f, 1f);
+                            EnterOceanWithImpact(pos, intensity, triggerFishShockwave: true);
+                            _pendingToOcean = false;
+                        }
+                    }
+                    else if (_pendingToSpace)
+                    {
+                        if (pos.y >= waterSurfaceY + 0.15f)
+                        {
+                            _inOcean = false;
+                            _pendingToSpace = false;
+                            TriggerSurfaceRing(pos, 0.45f, envelopeBoost: 0.30f);
+                        }
                     }
                 }
 

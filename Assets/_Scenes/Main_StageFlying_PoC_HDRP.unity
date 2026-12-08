@@ -934,7 +934,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a9f88a5ba7dddf04886fa5ab8b5a14b2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StageFlying.MathFlightPilot
-  pattern: 0
+  pattern: 2
   speedScale: 1
   horizontalSpan: 0.84
   depthSpan: 0.4
@@ -3313,6 +3313,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StageFlying.Show.OceanPlungeController
   interactiveMode: 1
+  autoSwitchByAltitude: 0
   waterSurfaceY: 3.8
   hysteresis: 0.35
   minPlungeSpeed: 2.2
