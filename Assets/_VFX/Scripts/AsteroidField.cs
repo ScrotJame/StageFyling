@@ -76,16 +76,18 @@ namespace StageFlying.VFX
         [Header("Levitation (zero-g)")]
         [SerializeField, Tooltip("Use tracked hand curl (cuppedCurl) to detect cupped hands (recommended). Off: rely only on GestureBus pose.")]
         bool acceptCuppedHands = true;
-        [SerializeField, Tooltip("Hand curl band counted as cupped (0 open .. 1 fist).")]
-        Vector2 cuppedCurl = new Vector2(0.38f, 0.92f);
+        [SerializeField, Tooltip("Hand curl band counted as cupped (0 open .. 1 fist). Aligned with gestures.yaml cupped min.")]
+        Vector2 cuppedCurl = new Vector2(0.24f, 0.95f);
         [SerializeField, Tooltip("Require pulling both cupped hands upward before rocks lift off (cupping alone will not lift them).")]
         bool requirePullUp = true;
         [SerializeField, Range(0.02f, 0.8f), Tooltip("Minimum upward rise of both cupped hands (normalised [-1,1] Y) needed to lift rocks.")]
-        float liftPullHeight = 0.18f;
+        float liftPullHeight = 0.10f;
         [SerializeField, Tooltip("Minimum upward velocity of both cupped hands (normalised units/s) during the pull-up.")]
-        float liftPullSpeed = 0.20f;
+        float liftPullSpeed = 0.12f;
         [SerializeField, Tooltip("Seconds both hands must stay cupped before a pull-up triggers (filters brief tracking glitches).")]
-        float cuppedHoldTime = 0.08f;
+        float cuppedHoldTime = 0.05f;
+        [SerializeField, Tooltip("Seconds to tolerate brief tracking or curl dropouts before resetting pull-up / dropping floating rocks.")]
+        float cuppedDropGrace = 0.35f;
         [SerializeField, Tooltip("Seconds for L to rise 0 -> 1 and to fall 1 -> 0.")]
         Vector2 levitationTime = new Vector2(0.6f, 1.2f);
         [SerializeField, Tooltip("Hover height band above the ground, metres.")]
@@ -191,6 +193,10 @@ namespace StageFlying.VFX
         bool _pullArmed;
         float _cupMinY;
         float _cuppedTime;
+        float _dropTimer;
+        float _peakUpVelY;
+        float _recentMinY;
+        bool _hasRecentY;
         HandField _hand0, _hand1;
         bool _swirl;
         Vector3 _swirlCenter;
@@ -440,6 +446,9 @@ namespace StageFlying.VFX
             _gesture = false;
             _pullArmed = false;
             _cuppedTime = 0f;
+            _dropTimer = 0f;
+            _peakUpVelY = 0f;
+            _hasRecentY = false;
             _snapped = false;
         }
 
@@ -489,50 +498,83 @@ namespace StageFlying.VFX
 
         // ---------------------------------------------------------------- levitation
 
-        void UpdateLevitation(float dt)
+        public void UpdateLevitation(float dt)
         {
             bool poseCupped = GestureBus.IsPose(levitatePose);
             bool handsTracked = HandsState.Valid && HandsState.BothTracked;
             bool handsCupped = handsTracked && IsCupped(HandsState.Left.Curl) && IsCupped(HandsState.Right.Curl);
-            bool cuppedNow = acceptCuppedHands
-                ? (handsTracked ? handsCupped : poseCupped)
-                : poseCupped;
+            bool cuppedNow = poseCupped || (acceptCuppedHands && handsCupped);
+
+            // Track a short rolling low-water mark of hand Y even before cupping completes, so
+            // raising both hands first and finishing the cup mid-lift still counts as a pull-up.
+            if (handsTracked)
+            {
+                float curAvgY = 0.5f * (HandsState.Left.Normalised.y + HandsState.Right.Normalised.y);
+                if (!_hasRecentY || curAvgY < _recentMinY)
+                {
+                    _recentMinY = curAvgY;
+                    _hasRecentY = true;
+                }
+                else
+                {
+                    _recentMinY = Mathf.Lerp(_recentMinY, curAvgY, 1f - Mathf.Exp(-dt / 0.6f));
+                }
+            }
+            else if (!_pullArmed && !_gesture)
+            {
+                _hasRecentY = false;
+            }
 
             if (!cuppedNow)
             {
-                _gesture = false;
-                _pullArmed = false;
-                _cuppedTime = 0f;
-            }
-            else if (!requirePullUp || !handsTracked)
-            {
-                _cuppedTime += dt;
-                if (_cuppedTime >= cuppedHoldTime) _gesture = true;
+                _dropTimer += dt;
+                if (_dropTimer >= cuppedDropGrace)
+                {
+                    _gesture = false;
+                    _pullArmed = false;
+                    _cuppedTime = 0f;
+                    _peakUpVelY = 0f;
+                }
             }
             else
             {
-                _cuppedTime += dt;
-                float avgY = 0.5f * (HandsState.Left.Normalised.y + HandsState.Right.Normalised.y);
-                float avgVelY = 0.5f * (HandsState.Left.NormalisedVelocity.y + HandsState.Right.NormalisedVelocity.y);
-
-                if (!_gesture)
+                _dropTimer = 0f;
+                if (!requirePullUp || !handsTracked)
                 {
-                    if (!_pullArmed)
-                    {
-                        _pullArmed = true;
-                        _cupMinY = avgY;
-                    }
-                    else if (avgY < _cupMinY)
-                    {
-                        // Track the lowest starting point while cupped so lowering then pulling up works cleanly.
-                        _cupMinY = avgY;
-                    }
+                    _cuppedTime += dt;
+                    if (_cuppedTime >= cuppedHoldTime) _gesture = true;
+                }
+                else
+                {
+                    _cuppedTime += dt;
+                    float avgY = 0.5f * (HandsState.Left.Normalised.y + HandsState.Right.Normalised.y);
+                    float avgVelY = 0.5f * (HandsState.Left.NormalisedVelocity.y + HandsState.Right.NormalisedVelocity.y);
 
-                    float rise = avgY - _cupMinY;
-                    bool crispPull = rise >= liftPullHeight && avgVelY >= liftPullSpeed;
-                    bool slowFullLift = rise >= liftPullHeight * 1.4f && avgVelY > 0.02f;
-                    if (_cuppedTime >= cuppedHoldTime && (crispPull || slowFullLift))
-                        _gesture = true;
+                    if (!_gesture)
+                    {
+                        if (!_pullArmed)
+                        {
+                            _pullArmed = true;
+                            _cupMinY = _hasRecentY ? Mathf.Min(avgY, _recentMinY) : avgY;
+                            _peakUpVelY = Mathf.Max(0f, avgVelY);
+                        }
+                        else
+                        {
+                            if (avgY < _cupMinY)
+                            {
+                                // Track the lowest starting point while cupped so lowering then pulling up works cleanly.
+                                _cupMinY = avgY;
+                                _peakUpVelY = 0f;
+                            }
+                            if (avgVelY > _peakUpVelY) _peakUpVelY = avgVelY;
+                        }
+
+                        float rise = avgY - _cupMinY;
+                        bool crispPull = rise >= liftPullHeight && Mathf.Max(avgVelY, _peakUpVelY) >= liftPullSpeed;
+                        bool fullLift = rise >= liftPullHeight * 1.4f;
+                        if (_cuppedTime >= cuppedHoldTime && (crispPull || fullLift))
+                            _gesture = true;
+                    }
                 }
             }
 
@@ -930,6 +972,7 @@ namespace StageFlying.VFX
             liftPullHeight = Mathf.Clamp(liftPullHeight, 0.02f, 0.8f);
             liftPullSpeed = Mathf.Max(0f, liftPullSpeed);
             cuppedHoldTime = Mathf.Max(0f, cuppedHoldTime);
+            cuppedDropGrace = Mathf.Max(0f, cuppedDropGrace);
         }
 
         void OnDrawGizmosSelected()

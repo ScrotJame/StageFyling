@@ -3522,11 +3522,12 @@ MonoBehaviour:
   rockRestitution: 0.45
   sleepSpeed: 0.06
   acceptCuppedHands: 1
-  cuppedCurl: {x: 0.38, y: 0.92}
+  cuppedCurl: {x: 0.24, y: 0.95}
   requirePullUp: 1
-  liftPullHeight: 0.18
-  liftPullSpeed: 0.2
-  cuppedHoldTime: 0.08
+  liftPullHeight: 0.1
+  liftPullSpeed: 0.12
+  cuppedHoldTime: 0.05
+  cuppedDropGrace: 0.35
   levitationTime: {x: 0.6, y: 1.2}
   hoverBand: {x: 1, y: 6}
   rippleDelay: 0.07
