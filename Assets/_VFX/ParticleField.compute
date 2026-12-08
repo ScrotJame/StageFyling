@@ -1,0 +1,175 @@
+// GPU particle field shared by two systems:
+//   Mode 0 = interactive bubbles / plankton (5-8K): ambient bubbles rising through the
+//            stage + a velocity-driven trail behind the performer + wake push.
+//   Mode 1 = cable camouflage dust (1-2K): glinting motes spawned in a thin column
+//            along the virtual cable, breaking up its straight line.
+// Particles respawn in place when their life runs out: no CPU readback, no allocation.
+#pragma kernel Init
+#pragma kernel Simulate
+
+#define THREADS 256
+
+#include "StageProjection.hlsl"   // _PerformerPos / _PerformerVel / _ViewerPos + sight-line shadow
+
+struct Particle
+{
+    float3 position;
+    float  life;      // seconds remaining
+    float3 velocity;
+    float  size;
+    float  maxLife;
+    float  seed;
+    float2 pad;
+};
+
+RWStructuredBuffer<Particle> _Particles;
+
+uint   _Count;
+uint   _Mode;
+uint   _Frame;
+float  _DeltaTime;
+float  _Time;
+
+float3 _BoundsCenter;
+float3 _BoundsExtents;
+float  _Rise;           // buoyant terminal velocity (m/s)
+float  _Turbulence;
+float  _Drag;
+float2 _Life;           // min, max seconds
+float2 _Size;           // min, max metres
+
+float  _TrailFraction;  // share of respawns that go to the performer trail at full speed
+float  _TrailSpeedRef;  // performer speed (m/s) that counts as "full speed"
+float  _TrailRadius;
+float2 _TrailDepth;     // world z range (min, max) where trail bubbles spawn on the performer's sight line
+float  _WakeRadius;
+float  _WakeStrength;
+
+float3 _CableA;         // already projected onto the dust depth by ParticleField.cs
+float3 _CableB;
+float  _CableRadius;
+
+float Hash(uint n)
+{
+    n = (n << 13U) ^ n;
+    n = n * (n * n * 15731U + 789221U) + 1376312589U;
+    return float(n & 0x7fffffffU) / float(0x7fffffff);
+}
+
+float3 Hash3(uint n) { return float3(Hash(n * 3U + 11U), Hash(n * 3U + 23U), Hash(n * 3U + 37U)); }
+
+float3 RandomInSphere(uint n)
+{
+    float3 h = Hash3(n);
+    float u = h.x * 2.0 - 1.0;
+    float phi = h.y * 6.2831853;
+    float r = pow(h.z, 1.0 / 3.0);
+    float s = sqrt(1.0 - u * u);
+    return float3(s * cos(phi), u, s * sin(phi)) * r;
+}
+
+// Cheap divergence-ish flow field (sum of rotated sines) - good enough for drifting motes.
+float3 Flow(float3 p, float t)
+{
+    return float3(
+        sin(p.y * 1.7 + t * 0.9) + sin(p.z * 1.3 - t * 0.7),
+        sin(p.z * 1.1 + t * 0.6) * 0.5 + sin(p.x * 1.9 + t * 1.1) * 0.5,
+        sin(p.x * 1.5 - t * 0.8) + sin(p.y * 1.2 + t * 0.5));
+}
+
+void Spawn(inout Particle p, uint id, bool initial)
+{
+    uint seed = id * 7919U + _Frame * 104729U;
+    float r = Hash(seed);
+    float speed = _PerformerVel.w;
+
+    p.maxLife = lerp(_Life.x, _Life.y, Hash(seed + 5U));
+    p.size = lerp(_Size.x, _Size.y, pow(Hash(seed + 9U), 2.0));
+    p.seed = Hash(id + 3U);
+
+    if (_Mode == 1)
+    {
+        float t = Hash(seed + 13U);
+        float3 disc = RandomInSphere(seed + 17U);
+        disc.y *= 0.2;
+        p.position = lerp(_CableA, _CableB, t) + disc * _CableRadius;
+        p.velocity = (Hash3(seed + 21U) - 0.5) * 0.08;
+    }
+    else
+    {
+        bool trail = !initial && _PerformerPos.w > 0.5 && r < _TrailFraction * saturate(speed / max(_TrailSpeedRef, 1e-3));
+        if (trail)
+        {
+            // Spawn right behind the performer's silhouette (seen from the sweet spot), at a
+            // depth inside the visible volume; biased toward the front so the trail hugs the body.
+            float z = lerp(_TrailDepth.x, _TrailDepth.y, pow(Hash(seed + 29U), 2.0));
+            float sc;
+            float3 c = PerformerShadowAtDepth(z, sc);
+            PerformerShadow sh = GetPerformerShadow(c);
+            p.position = c + RandomInSphere(seed + 31U) * (_TrailRadius * sc);
+            p.velocity = -sh.velocity * 0.15 + (Hash3(seed + 41U) - 0.5) * 0.4;
+            p.maxLife *= 0.6;
+            p.size *= 0.8;
+        }
+        else
+        {
+            float3 h = Hash3(seed + 51U) * 2.0 - 1.0;
+            p.position = _BoundsCenter + h * _BoundsExtents;
+            if (!initial) // new ambient bubbles start in the lower part of the volume
+                p.position.y = _BoundsCenter.y - _BoundsExtents.y * (1.0 - 0.6 * Hash(seed + 61U));
+            p.velocity = float3(0, _Rise * 0.5, 0);
+        }
+    }
+    p.life = initial ? p.maxLife * Hash(seed + 71U) : p.maxLife;
+}
+
+[numthreads(THREADS, 1, 1)]
+void Init(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _Count) return;
+    Particle p = (Particle)0;
+    Spawn(p, id.x, true);
+    _Particles[id.x] = p;
+}
+
+[numthreads(THREADS, 1, 1)]
+void Simulate(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _Count) return;
+    Particle p = _Particles[id.x];
+    float dt = _DeltaTime;
+
+    p.life -= dt;
+    float3 local = (p.position - _BoundsCenter) / max(_BoundsExtents, 1e-3);
+    bool outside = any(abs(local) > 1.05);
+    if (p.life <= 0.0 || (outside && _Mode == 0))
+    {
+        Spawn(p, id.x, false);
+        _Particles[id.x] = p;
+        return;
+    }
+
+    float3 v = p.velocity;
+    v += Flow(p.position * (0.6 + p.seed * 0.4), _Time + p.seed * 10.0) * _Turbulence * dt;
+    v.y += (_Rise * (0.6 + p.seed * 0.8) - v.y) * saturate(dt * 1.5); // buoyancy (bigger = faster)
+
+    if (_PerformerPos.w > 0.5)
+    {
+        // Wake around the performer's sight-line shadow, scaled with depth (StageProjection.hlsl).
+        PerformerShadow sh = GetPerformerShadow(p.position);
+        float3 d = p.position - sh.center;
+        float dist = length(d);
+        float radius = _WakeRadius * sh.scale;
+        if (dist < radius && dist > 1e-4)
+        {
+            float k = 1.0 - dist / radius;
+            // dragged along with the flyer + pushed out of the silhouette
+            v += (sh.velocity * 0.9 + d / dist * (0.5 + _PerformerVel.w * 0.6) * sh.scale) * (k * k * _WakeStrength * dt);
+        }
+    }
+
+    v *= exp(-_Drag * dt);
+    p.velocity = v;
+    p.position += v * dt;
+    _Particles[id.x] = p;
+}

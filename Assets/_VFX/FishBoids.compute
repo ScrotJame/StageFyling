@@ -1,0 +1,210 @@
+// GPU boids for the fish school (300-1024 fish). One thread per fish, all-pairs
+// neighbour search tiled through groupshared memory (N^2 = 1M checks at 1024 fish,
+// well under 0.3 ms on a GTX 1650). Ping-pong buffers: read _FishIn, write _FishOut.
+#pragma kernel Simulate
+#pragma kernel Init
+
+#define THREADS 256
+
+#include "StageProjection.hlsl"   // _PerformerPos / _PerformerVel / _ViewerPos + sight-line shadow
+
+struct Fish
+{
+    float3 position;
+    float  phase;     // swim cycle phase (radians)
+    float3 velocity;
+    float  scale;
+};
+
+StructuredBuffer<Fish>   _FishIn;
+RWStructuredBuffer<Fish> _FishOut;
+
+uint   _Count;
+float  _DeltaTime;
+float  _Time;
+
+float3 _BoundsCenter;
+float3 _BoundsExtents;     // half size
+float  _NeighborRadius;
+float  _SeparationRadius;
+float  _SeparationWeight;
+float  _AlignmentWeight;
+float  _CohesionWeight;
+float  _BoundsWeight;
+float  _WanderWeight;
+float  _MinSpeed;
+float  _MaxSpeed;
+float  _MaxSteer;
+float  _SwimFrequency;     // tail beats per metre travelled
+
+float  _RepelRadius;       // base radius of the avoidance zone (at the performer's depth)
+float  _RepelSpeedRadius;  // extra radius per m/s of performer speed
+float  _RepelWeight;
+
+// Hand gestures (/stage/performer/gesture): 0..1 blends, smoothed on the CPU.
+float  _GatherAmount;      // fist: school surrounds the performer and follows it
+float  _OrbitAmount;       // "V": school circles around the performer
+float4 _GatherRing;        // x radius (m at the performer's depth), y thickness (fraction), z tangential speed, w unused
+float4 _OrbitRing;         // same for orbit (z = tangential speed at the radius, m/s at the performer's depth)
+float4 _GestureParams;     // x steer weight (1/s), y max speed, z depth to gather at (world z), w depth pull (1/s)
+
+groupshared float3 gsPos[THREADS];
+groupshared float3 gsVel[THREADS];
+
+float Hash(uint n)
+{
+    n = (n << 13U) ^ n;
+    n = n * (n * n * 15731U + 789221U) + 1376312589U;
+    return float(n & 0x7fffffffU) / float(0x7fffffff);
+}
+
+float3 Hash3(uint n) { return float3(Hash(n * 3U + 1U), Hash(n * 3U + 2U), Hash(n * 3U + 3U)); }
+
+float3 SafeNormalize(float3 v) { float l = length(v); return l > 1e-5 ? v / l : float3(0, 0, 0); }
+
+float3 Limit(float3 v, float m) { float l = length(v); return l > m ? v * (m / l) : v; }
+
+[numthreads(THREADS, 1, 1)]
+void Init(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= _Count) return;
+    Fish f;
+    float3 r = Hash3(i + 17U) * 2.0 - 1.0;
+    f.position = _BoundsCenter + r * _BoundsExtents * 0.8;
+    float3 d = SafeNormalize(Hash3(i + 911U) * 2.0 - 1.0);
+    d.y *= 0.2;
+    f.velocity = SafeNormalize(d + float3(1, 0, 0)) * lerp(_MinSpeed, _MaxSpeed, 0.5);
+    f.phase = Hash(i + 4242U) * 6.2831853;
+    f.scale = lerp(0.75, 1.25, Hash(i + 777U));
+    _FishOut[i] = f;
+}
+
+[numthreads(THREADS, 1, 1)]
+void Simulate(uint3 id : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID)
+{
+    uint i = id.x;
+    Fish self = _FishIn[min(i, _Count - 1)];
+
+    float3 sep = 0, ali = 0, coh = 0;
+    float nCount = 0;
+    float nr2 = _NeighborRadius * _NeighborRadius;
+    float sr2 = _SeparationRadius * _SeparationRadius;
+
+    for (uint tile = 0; tile < _Count; tile += THREADS)
+    {
+        uint j = tile + gtid.x;
+        Fish other = _FishIn[min(j, _Count - 1)];
+        gsPos[gtid.x] = j < _Count ? other.position : float3(1e6, 1e6, 1e6);
+        gsVel[gtid.x] = other.velocity;
+        GroupMemoryBarrierWithGroupSync();
+
+        [loop]
+        for (uint k = 0; k < THREADS; k++)
+        {
+            float3 d = self.position - gsPos[k];
+            float d2 = dot(d, d);
+            if (d2 < nr2 && d2 > 1e-8)
+            {
+                ali += gsVel[k];
+                coh += gsPos[k];
+                nCount += 1;
+                if (d2 < sr2) sep += d / d2; // stronger when closer
+            }
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    if (i >= _Count) return;
+
+    // How much a hand gesture takes over (0 = plain boids). Free boids forces fade with it.
+    float gesture = _PerformerPos.w > 0.5 ? saturate(_GatherAmount + _OrbitAmount) : 0.0;
+    float boidsAmt = 1.0 - gesture;
+
+    float3 steer = 0;
+    if (nCount > 0)
+    {
+        steer += SafeNormalize(sep) * _MaxSpeed * _SeparationWeight;
+        steer += (SafeNormalize(ali / nCount) * _MaxSpeed - self.velocity) * (_AlignmentWeight * (1.0 - 0.8 * gesture));
+        steer += (SafeNormalize(coh / nCount - self.position) * _MaxSpeed - self.velocity) * (_CohesionWeight * boidsAmt);
+    }
+
+    // Soft box: steer back in proportionally to how far past 80 % of the extents we are.
+    // A gesture lets the school use the whole box in x / y so it can stay with the performer.
+    float3 local = (self.position - _BoundsCenter) / max(_BoundsExtents, 1e-3);
+    float3 inner = float3(lerp(0.8, 1.05, gesture), lerp(0.8, 1.0, gesture), 0.8);
+    float3 outside = max(abs(local) - inner, 0) * sign(local);
+    steer -= outside * _MaxSpeed * _BoundsWeight * 5.0;
+
+    // Gentle wander so the school keeps circulating instead of settling.
+    float t = _Time * 0.15 + self.phase * 0.05;
+    float3 wander = float3(sin(t + self.position.z * 0.3), sin(t * 1.3 + self.position.x * 0.2) * 0.3, cos(t * 0.9 + self.position.y * 0.4));
+    steer += wander * (_WanderWeight * boidsAmt);
+
+    // Gestures: every fish takes a ring around the performer's sight line (StageProjection.hlsl),
+    // so on the LED wall the school rings the flyer's silhouette at every depth. Desired
+    // velocity = spring onto its ring + travel along the ring + the performer's apparent
+    // velocity (the school moves with the flyer). Gather: thick ring, fish mill both ways,
+    // slowly. Orbit: thinner ring, everybody the same way, fast.
+    if (gesture > 0.001)
+    {
+        PerformerShadow sh = GetPerformerShadow(self.position);
+        float3 axis = dot(sh.axis, sh.axis) > 0.5 ? sh.axis : float3(0, 0, 1); // 3D mode: ring faces the wall
+        float3 rel = self.position - sh.center;
+        rel -= axis * dot(rel, axis);
+        float r = length(rel);
+        float3 radial = r > 1e-3 ? rel / r : SafeNormalize(cross(axis, Hash3(i + 5150U) - 0.5));
+        float3 tangent = cross(axis, radial);
+
+        float wo = _OrbitAmount / max(_GatherAmount + _OrbitAmount, 1e-4); // gather <-> orbit mix
+        float4 ring = lerp(_GatherRing, _OrbitRing, wo);
+        float jitter = Hash(i + 3131U) * 2.0 - 1.0;
+        float ringR = ring.x * (1.0 + ring.y * jitter) * sh.scale;
+        float dir = lerp(Hash(i + 999U) < 0.5 ? -1.0 : 1.0, 1.0, wo);   // milling both ways -> one way
+        // Same angular speed at every depth and radius, so the ring turns as one on the wall.
+        float tangential = ring.z * (ringR / max(ring.x * sh.scale, 1e-3)) * sh.scale * dir;
+
+        float radialSpeed = clamp((ringR - r) * 2.5, -_GestureParams.y, _GestureParams.y);
+        float depthSpeed = clamp((_GestureParams.z - self.position.z) * _GestureParams.w, -1.5, 1.5);
+        float3 desired = radial * radialSpeed + tangent * tangential + sh.velocity + float3(0, 0, depthSpeed);
+        steer += (desired - self.velocity) * (_GestureParams.x * gesture);
+    }
+
+    // Performer avoidance, tested against the performer's sight-line shadow (see
+    // StageProjection.hlsl): the zone grows with the performer's speed, so fast passes carve
+    // a wider lane through the school (the "fish part around the flyer" beat), and it is
+    // scaled with depth so the lane lines up with the flyer's silhouette from the audience.
+    if (_PerformerPos.w > 0.5 && boidsAmt > 0.001)
+    {
+        PerformerShadow sh = GetPerformerShadow(self.position);
+        float radius = (_RepelRadius + _RepelSpeedRadius * _PerformerVel.w) * sh.scale;
+        float3 away = self.position - sh.center;   // perpendicular to the sight line in projected mode
+        float dist = length(away);
+        if (dist < radius)
+        {
+            float k = 1.0 - dist / radius;
+            float3 dir = SafeNormalize(away);
+            // also flee sideways from the performer's (apparent) travel direction
+            float3 pv = SafeNormalize(sh.velocity);
+            float3 lateral = SafeNormalize(dir - pv * dot(dir, pv));
+            float apparentSpeed = length(sh.velocity) / max(sh.scale, 1e-3);
+            steer += (dir + lateral * saturate(apparentSpeed * 0.5)) * (k * k * _RepelWeight * _MaxSpeed * boidsAmt);
+        }
+    }
+
+    float maxSteer = _MaxSteer * (1.0 + 1.5 * gesture);
+    steer = Limit(steer, maxSteer * (1.0 + 2.0 * saturate(length(steer) / maxSteer - 1.0)));
+    float3 vel = self.velocity + steer * _DeltaTime;
+    vel.y *= lerp(0.985, 1.0, gesture); // fish prefer to swim level (not while circling the performer)
+    float speed = length(vel);
+    float topSpeed = lerp(_MaxSpeed * 2.0, max(_GestureParams.y, _MaxSpeed * 2.0), gesture);
+    vel = SafeNormalize(vel) * clamp(speed, _MinSpeed, topSpeed);
+    // relax back toward cruising speed after a scare (a gesture may cruise faster, to keep up)
+    float cruise = clamp(speed, _MinSpeed, lerp(_MaxSpeed, _GestureParams.y, gesture));
+    vel = lerp(vel, SafeNormalize(vel) * cruise, saturate(_DeltaTime * 1.5));
+
+    self.velocity = vel;
+    self.position += vel * _DeltaTime;
+    self.phase = fmod(self.phase + length(vel) * _SwimFrequency * 6.2831853 * _DeltaTime, 6.2831853 * 64.0);
+    _FishOut[i] = self;
+}
