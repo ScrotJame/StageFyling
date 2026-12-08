@@ -3266,12 +3266,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1c6b80ebb9921ce4da61a9e598909091, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StageFlying.Show.ShowSceneState
-  oceanMix: 1
+  oceanMix: 0
   portal: 0
-  starPresence: 0
-  bubblePresence: 1
-  fishPresence: 1
-  rayPresence: 1
+  starPresence: 1
+  bubblePresence: 0
+  fishPresence: 0
+  rayPresence: 0
   moonPresence: 1
   asteroidPresence: 1
   oceanVolume: {fileID: 912444310}

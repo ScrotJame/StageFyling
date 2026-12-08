@@ -733,5 +733,40 @@ namespace StageFlying.EditorTools.Tests
                 Object.DestroyImmediate(root);
             }
         }
+
+        [Test]
+        public void PlungeController_InSpaceMoon_HasZeroFishBubblesAndGodRays()
+        {
+            var root = new GameObject("TestNoFishOnMoon");
+            try
+            {
+                var pilot = root.AddComponent<MathFlightPilot>();
+                pilot.CurrentPattern = MathFlightPilot.Pattern.SpaceFlightOnly;
+                var state = root.AddComponent<ShowSceneState>();
+                var ctrl = root.AddComponent<OceanPlungeController>();
+                ctrl.ConfigureForRuntime(state, null, null, null, null, null, null, pilot);
+                ctrl.InteractiveMode = true;
+                ctrl.AutoSwitchByAltitude = false;
+
+                PerformerState.Valid = true;
+                PerformerState.Position = new Vector3(0f, 5.2f, 0f);
+                PerformerState.Velocity = Vector3.zero;
+                ctrl.StepSimulation(1f / 60f);
+
+                Assert.IsFalse(ctrl.InOcean);
+                Assert.AreEqual(0f, state.oceanMix, 1e-4f);
+                Assert.AreEqual(0f, state.fishPresence, 1e-4f, "Fish must NOT appear on the Moon (fishPresence must be 0)");
+                Assert.AreEqual(0f, state.bubblePresence, 1e-4f, "Bubbles must NOT appear on the Moon");
+                Assert.AreEqual(0f, state.rayPresence, 1e-4f, "Underwater god rays must NOT appear on the Moon");
+                Assert.AreEqual(1f, state.moonPresence, 1e-4f);
+                Assert.AreEqual(1f, state.asteroidPresence, 1e-4f);
+            }
+            finally
+            {
+                PerformerState.Valid = false;
+                PerformerState.Velocity = Vector3.zero;
+                Object.DestroyImmediate(root);
+            }
+        }
     }
 }

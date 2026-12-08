@@ -305,11 +305,11 @@ namespace StageFlying.Show
                 sceneState.starPresence = 1f - _oceanMix;
                 sceneState.moonPresence = _oceanMix < 0.95f ? 1f : 0f;
                 sceneState.asteroidPresence = Mathf.Clamp01(1f - _oceanMix * 1.4f);
-                sceneState.bubblePresence = _plungeEnvelope > 0.05f
+                sceneState.bubblePresence = (_inOcean && _plungeEnvelope > 0.05f)
                     ? 1f
-                    : Mathf.SmoothStep(0.15f, 0.75f, _oceanMix);
-                sceneState.fishPresence = Mathf.SmoothStep(0.35f, 0.95f, _oceanMix);
-                sceneState.rayPresence = Mathf.SmoothStep(0.45f, 1f, _oceanMix);
+                    : SmoothRange(0.15f, 0.75f, _oceanMix);
+                sceneState.fishPresence = SmoothRange(0.35f, 0.95f, _oceanMix);
+                sceneState.rayPresence = SmoothRange(0.45f, 1f, _oceanMix);
             }
 
             if (environment)
@@ -344,6 +344,9 @@ namespace StageFlying.Show
             _ringTime = 0f;
             _ringActive = true;
         }
+
+        static float SmoothRange(float edge0, float edge1, float x)
+            => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(edge0, edge1, x));
 
         /// <summary>
         /// Projects the sight-line ray from viewer through performerPos onto the forward exit of the

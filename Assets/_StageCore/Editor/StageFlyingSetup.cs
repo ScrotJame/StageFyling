@@ -1194,6 +1194,22 @@ namespace StageFlying.EditorTools
             if (autoSw != null) autoSw.boolValue = false;
             pso.ApplyModifiedPropertiesWithoutUndo();
 
+            if (state)
+            {
+                var stSo = new SerializedObject(state);
+                void SetF(string f, float v) { var p = stSo.FindProperty(f); if (p != null) p.floatValue = v; }
+                SetF("oceanMix", 0f);
+                SetF("portal", 0f);
+                SetF("starPresence", 1f);
+                SetF("moonPresence", 1f);
+                SetF("asteroidPresence", 1f);
+                SetF("bubblePresence", 0f);
+                SetF("fishPresence", 0f);
+                SetF("rayPresence", 0f);
+                stSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(state);
+            }
+
             if (panel)
             {
                 SetRef(panel, "plunge", plunge);
