@@ -7,7 +7,10 @@
 //    which scrolls the ocean backdrop (SH_OceanBackdropFlow);
 //  * Phase 4 show look: OceanMix (0 = space, 1 = ocean, set by ShowSceneState from the
 //    Timeline), the water-portal phase, and the Live Control knobs (light intensity, water hue).
-//    Pushed as _StageLook; key light, caustics, haze and ambient blend to the space palette.
+//    Pushed as _StageLook; key light, caustics, haze and ambient blend to the space palette
+//    (lunar surface: strong low white sun with hard crater shadows, the key light swings from
+//    the steep ocean angle to a raking one, near-black ambient with a faint blue earthshine;
+//    the caustics cookie is flat white, i.e. no caustics, at OceanMix = 0).
 using UnityEngine;
 using UnityEngine.Rendering.HighDefinition;
 
@@ -67,11 +70,20 @@ namespace StageFlying.VFX
         [SerializeField] Color keyLightColor = new Color(0.8f, 0.93f, 1f);
         [SerializeField, Range(0f, 3f)] float lightIntensity = 1f;
         [SerializeField, Range(-180f, 180f)] float waterHue = 0f;
-        [Tooltip("Space scene palette: cold, dim starlight, no haze, no caustics.")]
-        [SerializeField] Color spaceLightColor = new Color(0.85f, 0.88f, 1f);
+        [Tooltip("Space scene palette (lunar surface): harsh white low sun, no haze, no caustics.")]
+        [SerializeField] Color spaceLightColor = new Color(1f, 0.98f, 0.95f);
+        [Tooltip("Custom-shader light (fish, particles) in space, relative to the ocean.")]
         [SerializeField, Range(0f, 1f)] float spaceLightFactor = 0.35f;
-        [SerializeField] Color spaceAmbientTop = new Color(0.06f, 0.07f, 0.12f);
-        [SerializeField] Color spaceAmbientBottom = new Color(0.01f, 0.01f, 0.02f);
+        [Tooltip("Key light illuminance (lux) in space at LightIntensity = 1: a strong, low sun so the moon ground gets hard crater shadows.")]
+        [SerializeField] float spaceKeyLightLux = 12000f;
+        [Tooltip("Custom-shader ambient in space: near black with a faint blue earthshine.")]
+        [SerializeField] Color spaceAmbientTop = new Color(0.02f, 0.03f, 0.06f);
+        [SerializeField] Color spaceAmbientBottom = new Color(0.004f, 0.004f, 0.006f);
+        [Tooltip("Rotate the key light with OceanMix (low raking sun in space, steep in the ocean). Off = the light's own rotation is left alone.")]
+        [SerializeField] bool driveKeyLightAngle = true;
+        [SerializeField] Vector3 oceanLightEuler = new Vector3(72f, -20f, 0f);
+        [Tooltip("Low sun from stage right, ~18 deg above the horizon: long crater shadows.")]
+        [SerializeField] Vector3 spaceLightEuler = new Vector3(18f, -65f, 0f);
         [Tooltip("Extra optical-flow speed at the peak of the water portal (the dive through the surface).")]
         [SerializeField] float portalFlowBoost = 6f;
 
@@ -163,8 +175,14 @@ namespace StageFlying.VFX
             Color lightCol = Color.Lerp(spaceLightColor, lightColor, m);
             if (keyLight)
             {
-                keyLight.intensity = keyLightLux * lightIntensity * Mathf.Lerp(spaceLightFactor, 1f, m);
+                keyLight.intensity = lightIntensity * Mathf.Lerp(spaceKeyLightLux, keyLightLux, m);
                 keyLight.color = Color.Lerp(spaceLightColor, keyLightColor, m);
+                if (driveKeyLightAngle)
+                {
+                    var rot = Quaternion.Slerp(Quaternion.Euler(spaceLightEuler), Quaternion.Euler(oceanLightEuler), m);
+                    var lt = keyLight.transform;
+                    if (Quaternion.Angle(lt.rotation, rot) > 0.01f) lt.rotation = rot; // don't dirty the scene every frame
+                }
             }
             Vector3 toLight = keyLight ? -keyLight.transform.forward : Vector3.up;
             Shader.SetGlobalVector(IdLightDir, toLight);

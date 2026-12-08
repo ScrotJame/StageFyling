@@ -2,8 +2,12 @@
 // (TL_Show_60s: an Animation track bound to this GameObject's Animator) and applied every frame:
 //   oceanMix        -> Volume_Ocean weight (Volume_Space is the base layer), StageEnvironment.OceanMix
 //                      (key light, caustics, haze, backdrop: starfield <-> ocean), seabed on/off
+//                      (the seabed pops in at oceanMix 0.95, under the portal flash)
 //   portal          -> water-portal phase (backdrop ring + flash, optical-flow burst)
 //   *Presence       -> star dust, bubbles, fish school, god rays fade in / out (0 = not drawn)
+//   moonPresence    -> MoonTerrain.Presence: lunar ground of the space phase (cut under the portal
+//                      flash; never drawn together with the seabed)
+//   asteroidPresence-> AsteroidField.Presence (zero-g asteroids, levitated by the two-cupped-hands pose)
 // Runs in edit mode too so scrubbing the Timeline window previews the look.
 // Live Control knobs that must not be animated (volume weight, exposure) live here as properties.
 using StageFlying.VFX;
@@ -25,6 +29,10 @@ namespace StageFlying.Show
         [Range(0f, 1f)] public float bubblePresence = 1f;
         [Range(0f, 1f)] public float fishPresence = 1f;
         [Range(0f, 1f)] public float rayPresence = 1f;
+        [Tooltip("Lunar ground of the space phase (MoonTerrain).")]
+        [Range(0f, 1f)] public float moonPresence;
+        [Tooltip("Asteroid field of the space phase (AsteroidField).")]
+        [Range(0f, 1f)] public float asteroidPresence;
 
         [Header("Targets")]
         [Tooltip("VP_Ocean, higher priority than the space volume; its weight follows oceanMix.")]
@@ -37,6 +45,8 @@ namespace StageFlying.Show
         [SerializeField] ParticleField starDust;
         [SerializeField] Renderer godRays;
         [SerializeField] Renderer seabed;
+        [SerializeField] MoonTerrain moon;
+        [SerializeField] AsteroidField asteroids;
 
         [Header("Live Control (not animated)")]
         [SerializeField, Range(0f, 1f)] float oceanVolumeWeight = 1f;
@@ -102,6 +112,9 @@ namespace StageFlying.Show
             // The seabed belongs to the ocean; it pops in under the portal flash at the very end of
             // the blend (earlier, its HDRP-fogged far edge cuts a dark band across the portal ring).
             if (seabed) seabed.forceRenderingOff = m < 0.95f;
+            // the moon is its mirror image: gone at the same instant the seabed appears
+            if (moon) moon.Presence = m < 0.95f ? moonPresence : 0f;
+            if (asteroids) asteroids.Presence = m < 0.95f ? asteroidPresence : 0f;
         }
     }
 }

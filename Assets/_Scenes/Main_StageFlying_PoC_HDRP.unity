@@ -212,7 +212,7 @@ Transform:
   m_GameObject: {fileID: 34090117}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalPosition: {x: 0.1, y: 0, z: 0.52}
   m_LocalScale: {x: 4, y: 1, z: 4}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -501,12 +501,12 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 310498324}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 0, y: 8.6, z: -3.5}
   m_LocalScale: {x: 15, y: 0.3, z: 0.3}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1193858385}
+  m_Father: {fileID: 525789326}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!23 &310498326
 MeshRenderer:
@@ -614,6 +614,8 @@ Transform:
   - {fileID: 34090118}
   - {fileID: 468520915}
   - {fileID: 451548140}
+  - {fileID: 2010001002}
+  - {fileID: 2010003002}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &439610886
@@ -642,12 +644,12 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 439610886}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: -7.35, y: 8.6, z: -0.25}
   m_LocalScale: {x: 0.3, y: 0.3, z: 6.8}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1193858385}
+  m_Father: {fileID: 525789326}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!23 &439610888
 MeshRenderer:
@@ -782,12 +784,12 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 464534133}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 7.35, y: 8.6, z: -0.25}
   m_LocalScale: {x: 0.3, y: 0.3, z: 6.8}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1193858385}
+  m_Father: {fileID: 525789326}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!23 &464534135
 MeshRenderer:
@@ -877,7 +879,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StageFlying.PerformerMotion
   receiver: {fileID: 474747883}
   mapper: {fileID: 357719752}
-  source: 0
+  restPosition: {x: 0, y: -0.2, z: 0}
   positionFilter:
     minCutoff: 0.6
     beta: 0.35
@@ -887,8 +889,6 @@ MonoBehaviour:
     beta: 0.5
     derivativeCutoff: 1
   maxExtrapolation: 0.035
-  manualSpeed: 0.9
-  manualTurnSpeed: 90
   attitude: 0
   attitudeKey: 34
   uprightWhenHovering: 1
@@ -1023,6 +1023,41 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &525789325
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 525789326}
+  m_Layer: 9
+  m_Name: Truss
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &525789326
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 525789325}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 310498325}
+  - {fileID: 1721069752}
+  - {fileID: 439610887}
+  - {fileID: 464534134}
+  m_Father: {fileID: 1193858385}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &709737443
 GameObject:
@@ -1535,13 +1570,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 852795732}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 10, z: 1}
+  m_LocalRotation: {x: -0, y: -0, z: -0.07111742, w: 0.997468}
+  m_LocalPosition: {x: 0.71903133, y: 9.979743, z: 1.0000001}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1549680593}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: -8.156}
 --- !u!114 &852795734
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1554,12 +1589,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9508b78d3b3bc1d48a0121fe19ca962f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StageFlying.VFX.GodRayCones
-  shafts: 7
-  spread: {x: 10, y: 6}
+  shafts: 8
+  spread: {x: 16, y: 6}
   length: {x: 7, y: 11}
   topRadius: {x: 0.15, y: 0.4}
-  bottomRadius: {x: 0.8, y: 1.8}
-  lean: {x: 18, y: 0, z: 8}
+  bottomRadius: {x: 0.8, y: 9.05}
+  lean: {x: 19.1, y: 0, z: 8}
   seed: 12345
   swayDegrees: 2.5
   swaySpeed: 0.15
@@ -1824,6 +1859,32 @@ MonoBehaviour:
   repelRadius: 2.2
   repelSpeedRadius: 0.6
   repelWeight: 7
+  gestureBindings:
+  - gesture: fist
+    action: 1
+    behaviour: {fileID: 0}
+  - gesture: v
+    action: 2
+    behaviour: {fileID: 0}
+  - gesture: swipe2
+    action: 3
+    behaviour: {fileID: 0}
+  gatherRadius: 1.5
+  gatherThickness: 0.5
+  gatherMillSpeed: 0.7
+  orbitRadius: 1.9
+  orbitThickness: 0.25
+  orbitSpeed: 3
+  gestureWeight: 3
+  gestureMaxSpeed: 6
+  gestureDepth: 2.6
+  gestureDepthPull: 0.6
+  gestureBlendTime: 0.5
+  swimSpeed: 3.5
+  swimWeight: 3
+  swimDuration: 4
+  swimBlendTime: 0.25
+  swimEdge: 0.8
   presence: 1
 --- !u!1 &1080259260
 GameObject:
@@ -1962,10 +2023,7 @@ Transform:
   m_Children:
   - {fileID: 230599541}
   - {fileID: 142092196}
-  - {fileID: 310498325}
-  - {fileID: 1721069752}
-  - {fileID: 439610887}
-  - {fileID: 464534134}
+  - {fileID: 525789326}
   - {fileID: 1550123194}
   - {fileID: 1122486193}
   m_Father: {fileID: 0}
@@ -2072,6 +2130,7 @@ Transform:
   - {fileID: 1213508506}
   - {fileID: 852795733}
   - {fileID: 1886745815}
+  - {fileID: 2010002002}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &1549680594
@@ -2112,10 +2171,14 @@ MonoBehaviour:
   keyLightColor: {r: 0.8, g: 0.93, b: 1, a: 1}
   lightIntensity: 1
   waterHue: 0
-  spaceLightColor: {r: 0.85, g: 0.88, b: 1, a: 1}
+  spaceLightColor: {r: 1, g: 0.98, b: 0.95, a: 1}
   spaceLightFactor: 0.35
-  spaceAmbientTop: {r: 0.06, g: 0.07, b: 0.12, a: 1}
-  spaceAmbientBottom: {r: 0.01, g: 0.01, b: 0.02, a: 1}
+  spaceKeyLightLux: 12000
+  spaceAmbientTop: {r: 0.02, g: 0.03, b: 0.06, a: 1}
+  spaceAmbientBottom: {r: 0.004, g: 0.004, b: 0.006, a: 1}
+  driveKeyLightAngle: 1
+  oceanLightEuler: {x: 72, y: -20, z: 0}
+  spaceLightEuler: {x: 18, y: -65, z: 0}
   portalFlowBoost: 6
   velocityGain: 1
   pitchGain: 2.5
@@ -2304,12 +2367,12 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1721069751}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 0, y: 8.6, z: 3}
   m_LocalScale: {x: 15, y: 0.3, z: 0.3}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1193858385}
+  m_Father: {fileID: 525789326}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!23 &1721069753
 MeshRenderer:
@@ -3179,6 +3242,8 @@ MonoBehaviour:
   bubblePresence: 1
   fishPresence: 1
   rayPresence: 1
+  moonPresence: 1
+  asteroidPresence: 1
   oceanVolume: {fileID: 912444310}
   spaceVolume: {fileID: 468697655}
   environment: {fileID: 1549680594}
@@ -3187,6 +3252,8 @@ MonoBehaviour:
   starDust: {fileID: 1213508507}
   godRays: {fileID: 852795735}
   seabed: {fileID: 34090119}
+  moon: {fileID: 2010001005}
+  asteroids: {fileID: 2010002003}
   oceanVolumeWeight: 1
 --- !u!4 &1938648829
 Transform:
@@ -3203,6 +3270,291 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &2010001001
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2010001002}
+  - component: {fileID: 2010001003}
+  - component: {fileID: 2010001004}
+  - component: {fileID: 2010001005}
+  m_Layer: 8
+  m_Name: MoonGround
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2010001002
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010001001}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 357719753}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!33 &2010001003
+MeshFilter:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010001001}
+  m_Mesh: {fileID: 0}
+--- !u!23 &2010001004
+MeshRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010001001}
+  m_Enabled: 1
+  m_CastShadows: 1
+  m_ReceiveShadows: 1
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 1
+  m_ReflectionProbeUsage: 1
+  m_RayTracingMode: 2
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: a2000002b20040008000000000000002, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 3
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_MaskInteraction: 0
+  m_AdditionalVertexStreams: {fileID: 0}
+--- !u!114 &2010001005
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010001001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0436f5ad04f447d29d2e6a6fcb7b186b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StageFlying.VFX.MoonTerrain
+  radius: 41
+  resolution: 256
+  flatRadius: 7
+  flatBlend: 5
+  seed: 1969
+  noiseAmplitude: 0.45
+  noiseScale: 0.06
+  craterCount: 90
+  craterRadius: {x: 0.8, y: 7}
+  craterDepth: {x: 0.15, y: 0.3}
+  rimHeight: 0.07
+  upstageBias: 0.75
+  hillCount: 6
+  hillHeight: {x: 2, y: 5.5}
+  hillWidth: {x: 5, y: 10}
+  hillDistance: {x: 26, y: 34}
+  edgeDrop: 4
+  edgeStart: 34
+  generateAlbedo: 1
+  albedoResolution: 512
+  mariaStrength: 0.35
+  presence: 1
+--- !u!1 &2010002001
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2010002002}
+  - component: {fileID: 2010002003}
+  m_Layer: 8
+  m_Name: VFX_Asteroids
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2010002002
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010002001}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1549680593}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2010002003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010002001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 857a4b72383d15ee82e769eb2c3805f9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StageFlying.VFX.AsteroidField
+  material: {fileID: 2100000, guid: a2000001b20040008000000000000001, type: 2}
+  asteroidMeshes: []
+  normalizeMeshSize: 1
+  terrain: {fileID: 2010001005}
+  viewer: {fileID: 831090290}
+  levitatePose: two_cupped
+  presence: 1
+  levitation: 0
+  seed: 1234
+  groundCount: 160
+  scatterHalfWidth: {x: 9, y: 14}
+  scatterDepth: {x: 1, y: 28}
+  frontDensity: 1.8
+  sizeRange: {x: 0.15, y: 1.4}
+  sizeExponent: 2.3
+  sink: 0.3
+  gravity: 1.62
+  drag: {x: 0.12, y: 0.04}
+  groundRestitution: 0.25
+  groundFriction: 2.5
+  rockRestitution: 0.45
+  sleepSpeed: 0.06
+  acceptCuppedHands: 1
+  cuppedCurl: {x: 0.38, y: 0.92}
+  requirePullUp: 1
+  liftPullHeight: 0.18
+  liftPullSpeed: 0.2
+  cuppedHoldTime: 0.08
+  levitationTime: {x: 0.6, y: 1.2}
+  hoverBand: {x: 1, y: 6}
+  rippleDelay: 0.07
+  liftSpeed: 1.8
+  hoverSpring: {x: 0.5, y: 0.6}
+  tumbleSpeed: 1.6
+  driftAccel: 0.08
+  boxCenter: {x: 0, y: 4, z: 14.5}
+  boxExtents: {x: 14.5, y: 4.5, z: 13.5}
+  containStiffness: 3
+  handBoxCenter: {x: 0, y: 3.2, z: 8}
+  handBoxExtents: {x: 10, y: 3.2, z: 6}
+  handRadius: 2.8
+  handDrag: 4
+  openHandStrength: 0.35
+  groundedHandStrength: 0.3
+  swirlSpeed: 1.4
+  swirlRate: 1.2
+  shellScale: 1.2
+  swirlRange: 3
+  spreadGain: 2.5
+  performerRadius: 0.8
+  performerPush: 15
+  skyCount: 40
+  skyDistance: {x: 25, y: 37}
+  skyElevation: {x: 8, y: 38}
+  skyAzimuth: 65
+  skySize: {x: 1.2, y: 5}
+  skyDrift: {x: 6, y: 0.15}
+--- !u!1 &2010003001
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2010003002}
+  - component: {fileID: 2010003003}
+  m_Layer: 0
+  m_Name: Hands
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2010003002
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010003001}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 357719753}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2010003003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2010003001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5a1b7f2b564c76e265e28f2213ad7a07, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StageFlying.HandsMotion
+  receiver: {fileID: 474747883}
+  mapper: {fileID: 357719752}
+  positionFilter:
+    minCutoff: 1.2
+    beta: 2
+    derivativeCutoff: 1
+  curlFilter:
+    minCutoff: 1.5
+    beta: 1
+    derivativeCutoff: 1
+  maxExtrapolation: 0.035
+  lostVelocityDecay: 8
+  restartAfterLoss: 0.4
+  showGizmos: 1
+  gizmoRadius: 0.15
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

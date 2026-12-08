@@ -1,5 +1,9 @@
 // GPU fish school: FishBoids.compute simulates, SH_FishVertexSwim draws all fish in a
 // single instanced call (Graphics.RenderMeshPrimitives). Zero per-frame allocation.
+// Hand gestures arrive by name (GestureBus); "Gesture bindings" picks which name does what:
+// a FishBehaviour preset asset (Ring / Flow, see FishBehaviour.cs) or one of the built-in
+// actions, which are presets made from the Gather / Orbit / Swim settings below.
+using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -8,6 +12,22 @@ namespace StageFlying.VFX
     public sealed class FishBoids : MonoBehaviour
     {
         const int Threads = 256;
+
+        /// <summary>Built-in behaviours (made from the Inspector settings below). Any action runs while a POSE is held,
+        /// or for its duration after an EVENT.</summary>
+        public enum FishAction { None, Gather, Orbit, Swim }
+
+        [Serializable]
+        public struct GestureBinding
+        {
+            [Tooltip("Pose or event name from the tracker's gestures.yaml (case does not matter).")]
+            public string gesture;
+            [Tooltip("Built-in behaviour, used when Behaviour is empty.")]
+            public FishAction action;
+            [Tooltip("Preset asset (Create > StageFlying > Fish Behaviour). When set it replaces Action.")]
+            public FishBehaviour behaviour;
+            public GestureBinding(string gesture, FishAction action) { this.gesture = gesture; this.action = action; behaviour = null; }
+        }
 
         [SerializeField] ComputeShader compute;
         [SerializeField] Material material;
@@ -40,7 +60,17 @@ namespace StageFlying.VFX
         [SerializeField] float repelSpeedRadius = 0.6f;
         [SerializeField] float repelWeight = 7f;
 
-        [Header("Hand gestures (/stage/performer/gesture)")]
+        [Header("Gesture bindings (names from the tracker's gestures.yaml)")]
+        [Tooltip("Name -> preset asset (Behaviour) or built-in Action. A pose runs it while held, an event for its duration. " +
+                 "Several names may share a behaviour; the first matching row wins.")]
+        [SerializeField] GestureBinding[] gestureBindings =
+        {
+            new GestureBinding("fist", FishAction.Gather),
+            new GestureBinding("v", FishAction.Orbit),
+            new GestureBinding("swipe2", FishAction.Swim),
+        };
+
+        [Header("Built-in Gather / Orbit (Ring presets)")]
         [Tooltip("Fist: ring radius (m) around the performer, measured at the performer's depth (scaled along the sight line).")]
         [SerializeField] float gatherRadius = 1.5f;
         [Tooltip("Fist: ring thickness as a fraction of the radius (+-).")]
@@ -62,6 +92,19 @@ namespace StageFlying.VFX
         [Tooltip("Seconds to blend in / out of a gesture.")]
         [SerializeField] float gestureBlendTime = 0.5f;
 
+        [Header("Built-in Swim (Flow preset along the event direction, e.g. a swipe)")]
+        [Tooltip("Speed (m/s) the school swims at along the swipe direction.")]
+        [SerializeField] float swimSpeed = 3.5f;
+        [Tooltip("How hard fish steer to the swipe direction (1/s).")]
+        [SerializeField] float swimWeight = 3f;
+        [Tooltip("Seconds the school keeps swimming that way after a swipe, before going back to free boids.")]
+        [SerializeField] float swimDuration = 4f;
+        [Tooltip("Seconds to blend in (fast) a swipe; blending out takes twice as long.")]
+        [SerializeField] float swimBlendTime = 0.25f;
+        [Tooltip("Fish stop pushing on when this far (fraction of the box half-size) along the swipe, so the school " +
+                 "arrives at the edge and mills there instead of piling against it.")]
+        [SerializeField, Range(0.3f, 1f)] float swimEdge = 0.8f;
+
         [Header("Show")]
         [Tooltip("0 = hidden (not drawn), 1 = full size. Driven by ShowSceneState from the show Timeline; fish grow in / shrink out.")]
         [SerializeField, Range(0f, 1f)] float presence = 1f;
@@ -70,7 +113,8 @@ namespace StageFlying.VFX
         Mesh _mesh;
         MaterialPropertyBlock _mpb;
         int _kInit, _kSim, _allocated;
-        float _gather, _orbit; // smoothed gesture blends 0..1
+        readonly FishBehaviourMixer _mixer = new FishBehaviourMixer();
+        FishBehaviour _builtinGather, _builtinOrbit, _builtinSwim; // runtime presets mirroring the Inspector settings
 
         static readonly int IdFishIn = Shader.PropertyToID("_FishIn");
         static readonly int IdFishOut = Shader.PropertyToID("_FishOut");
@@ -81,9 +125,10 @@ namespace StageFlying.VFX
         public int Count { get => count; set => count = Mathf.Clamp(value, 64, 1024); }
         public float RepelRadius { get => repelRadius; set => repelRadius = Mathf.Max(0f, value); }
         public float Presence { get => presence; set => presence = Mathf.Clamp01(value); }
-        /// <summary>Smoothed gesture blends (0..1), for HUDs.</summary>
-        public float GatherAmount => _gather;
-        public float OrbitAmount => _orbit;
+        /// <summary>Blended behaviour amounts (0..1) and the flow direction (world), for HUDs.</summary>
+        public float RingAmount => _mixer.RingAmount;
+        public float FlowAmount => _mixer.FlowDir.w;
+        public Vector3 FlowDirection => _mixer.FlowDir;
 
         void OnEnable()
         {
@@ -92,14 +137,20 @@ namespace StageFlying.VFX
             _kSim = compute.FindKernel("Simulate");
             _mesh = ProceduralMeshes.Fish(fishLength);
             _mpb = new MaterialPropertyBlock();
+            CreateBuiltins();
+            _mixer.Clear();
+            GestureBus.EventRaised += OnGestureEvent;
             Allocate();
         }
 
         void OnDisable()
         {
+            GestureBus.EventRaised -= OnGestureEvent;
+            _mixer.Clear();
             _a?.Release(); _b?.Release();
             _a = _b = null;
             if (_mesh) Destroy(_mesh);
+            DestroyBuiltins();
         }
 
         void Allocate()
@@ -143,19 +194,97 @@ namespace StageFlying.VFX
             compute.SetFloat("_RepelRadius", repelRadius);
             compute.SetFloat("_RepelSpeedRadius", repelSpeedRadius);
             compute.SetFloat("_RepelWeight", repelWeight);
-            compute.SetFloat("_GatherAmount", _gather);
-            compute.SetFloat("_OrbitAmount", _orbit);
-            compute.SetVector("_GatherRing", new Vector4(gatherRadius, gatherThickness, gatherMillSpeed, 0f));
-            compute.SetVector("_OrbitRing", new Vector4(orbitRadius, orbitThickness, orbitSpeed, 0f));
-            compute.SetVector("_GestureParams", new Vector4(gestureWeight, gestureMaxSpeed, gestureDepth, gestureDepthPull));
+            // Blended behaviour presets (a running flow already fades the ring).
+            compute.SetFloat("_RingAmount", _mixer.RingAmount);
+            compute.SetVector("_Ring", _mixer.Ring);
+            compute.SetVector("_RingParams", _mixer.RingParams);
+            compute.SetVector("_FlowDir", _mixer.FlowDir);
+            compute.SetVector("_FlowParams", _mixer.FlowParams);
+            compute.SetVector("_FlowExtra", _mixer.FlowExtra);
         }
+
+        /// <summary>Behaviour bound to a pose / event name (null when unbound or empty).</summary>
+        public FishBehaviour BehaviourFor(string gesture)
+        {
+            if (string.IsNullOrEmpty(gesture) || gestureBindings == null) return null;
+            foreach (var b in gestureBindings)
+            {
+                if (!GestureBus.Same(b.gesture, gesture)) continue;
+                if (b.behaviour) return b.behaviour;
+                switch (b.action)
+                {
+                    case FishAction.Gather: return _builtinGather;
+                    case FishAction.Orbit: return _builtinOrbit;
+                    case FishAction.Swim: return _builtinSwim;
+                    default: return null;
+                }
+            }
+            return null;
+        }
+
+        void OnGestureEvent(GestureEvent e) => _mixer.Trigger(BehaviourFor(e.Name), e.Direction);
 
         void UpdateGesture(float dt)
         {
-            var g = PerformerState.Valid ? PerformerState.Gesture : PerformerGesture.Free;
-            float step = dt / Mathf.Max(gestureBlendTime, 1e-3f);
-            _gather = Mathf.MoveTowards(_gather, g == PerformerGesture.Gather ? 1f : 0f, step);
-            _orbit = Mathf.MoveTowards(_orbit, g == PerformerGesture.Orbit ? 1f : 0f, step);
+            SyncBuiltins();
+            var pose = PerformerState.Valid ? BehaviourFor(GestureBus.Pose) : null;
+            _mixer.Update(pose, dt, transform, PerformerState.Velocity);
+        }
+
+        void CreateBuiltins()
+        {
+            _builtinGather = MakeBuiltin("Built-in Gather");
+            _builtinOrbit = MakeBuiltin("Built-in Orbit");
+            _builtinSwim = MakeBuiltin("Built-in Swim");
+            SyncBuiltins();
+        }
+
+        static FishBehaviour MakeBuiltin(string n)
+        {
+            var b = ScriptableObject.CreateInstance<FishBehaviour>();
+            b.name = n;
+            b.hideFlags = HideFlags.HideAndDontSave;
+            return b;
+        }
+
+        void DestroyBuiltins()
+        {
+            if (_builtinGather) Destroy(_builtinGather);
+            if (_builtinOrbit) Destroy(_builtinOrbit);
+            if (_builtinSwim) Destroy(_builtinSwim);
+            _builtinGather = _builtinOrbit = _builtinSwim = null;
+        }
+
+        /// <summary>Copies the Inspector settings into the built-in presets (live tuning).</summary>
+        void SyncBuiltins()
+        {
+            if (!_builtinGather) return;
+            SetRing(_builtinGather, gatherRadius, gatherThickness, gatherMillSpeed, 0f);
+            SetRing(_builtinOrbit, orbitRadius, orbitThickness, orbitSpeed, 1f);
+            var s = _builtinSwim;
+            s.movement = FishBehaviour.Movement.Flow;
+            s.flowDirection = FishBehaviour.FlowDirection.EventDirection;
+            s.flowSpeed = swimSpeed;
+            s.flowSteer = swimWeight;
+            s.flowEdge = swimEdge;
+            s.blendIn = Mathf.Max(swimBlendTime, 1e-3f);
+            s.blendOut = 2f * s.blendIn;
+            s.duration = swimDuration;
+        }
+
+        void SetRing(FishBehaviour b, float radius, float thickness, float speed, float oneWay)
+        {
+            b.movement = FishBehaviour.Movement.Ring;
+            b.ringRadius = radius;
+            b.ringThickness = thickness;
+            b.ringSpeed = speed;
+            b.ringOneWay = oneWay;
+            b.ringDepth = gestureDepth;
+            b.ringDepthPull = gestureDepthPull;
+            b.ringSteer = gestureWeight;
+            b.ringMaxSpeed = gestureMaxSpeed;
+            b.blendIn = b.blendOut = Mathf.Max(gestureBlendTime, 1e-3f);
+            b.duration = swimDuration; // when bound to an event
         }
 
         void Update()

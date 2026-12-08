@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f84ece21479449abae00626132deaa82, type: 3}
+  m_Name: ReverseOrbit
+  m_EditorClassIdentifier: 
+  movement: 0
+  ringRadius: 1.9
+  ringThickness: 0.25
+  ringSpeed: 3.0
+  ringOneWay: -1
+  ringDepth: 2.6
+  ringDepthPull: 0.6
+  ringSteer: 3
+  ringMaxSpeed: 6
+  flowDirection: 0
+  fixedDirection: {x: 1, y: 0, z: 0}
+  flowSpeed: 3.5
+  flowSteer: 3
+  flowEdge: 0.8
+  arriveRadius: 1.2
+  blendIn: 0.5
+  blendOut: 0.5
+  duration: 4.0

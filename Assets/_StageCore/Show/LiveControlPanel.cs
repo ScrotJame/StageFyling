@@ -122,7 +122,7 @@ namespace StageFlying.Show
                 _status.text = string.Format("{0:00}:{1:00.0}  {2}{3}\nClock: {4}\nDrift {5:+0;-0} ms  (avg {6:0.0}, max {7:0})  seeks {8}\n{9:0} fps  |  performer: {10}",
                     (int)(t / 60), t % 60, ShowTimecodeSync.SectionName(t), show.Paused ? "  [PAUSED]" : "",
                     src, show.Locked ? show.DriftMs : 0f, show.DriftAbsAvgMs, show.DriftAbsMaxMs, show.Seeks,
-                    _fps, PerformerState.Tracked ? (PerformerState.Gesture == PerformerGesture.Free ? "tracked" : PerformerState.Gesture == PerformerGesture.Gather ? "tracked, fish gather" : "tracked, fish orbit") : "no tracker (holding)");
+                    _fps, PerformerState.Tracked ? (string.IsNullOrEmpty(GestureBus.Pose) ? "tracked" : "tracked, pose " + GestureBus.Pose) : "no tracker (holding)");
                 _playLabel.text = show.Paused ? "Play" : "Pause";
                 if (show.Source != _shownSource) { _shownSource = show.Source; _clockLabel.text = "Clock: " + show.Source; }
             }

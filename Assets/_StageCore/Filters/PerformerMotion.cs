@@ -28,7 +28,7 @@ namespace StageFlying
         public static float Speed;           // |Velocity|
         public static bool Tracked;          // live tracker data (false = holding / waiting)
         public static bool Valid;            // a PerformerMotion is running
-        public static PerformerGesture Gesture; // fish school request from the tracker (Free when not tracked)
+        // Hand gestures (pose / events by name): see GestureBus.
 
         public static readonly int PosId = Shader.PropertyToID("_PerformerPos");
         public static readonly int VelId = Shader.PropertyToID("_PerformerVel");
@@ -109,7 +109,7 @@ namespace StageFlying
             _lastSequence = 0;
         }
 
-        void OnDisable() { PerformerState.Valid = false; PerformerState.Gesture = PerformerGesture.Free; }
+        void OnDisable() { PerformerState.Valid = false; GestureBus.SetPose(""); }
 
         void Update()
         {
@@ -164,7 +164,29 @@ namespace StageFlying
 
             transform.SetPositionAndRotation(renderPos, renderRot);
             Publish(renderPos, renderRot, dtFrame, trackerLive);
-            PerformerState.Gesture = trackerLive ? receiver.Gesture : PerformerGesture.Free;
+            PublishGestures(trackerLive);
+        }
+
+        /// <summary>Tracker pose / events (by name) -> GestureBus, event directions converted to world.</summary>
+        void PublishGestures(bool trackerLive)
+        {
+            bool rx = receiver && receiver.isActiveAndEnabled;
+            GestureBus.SetPose(trackerLive && rx ? receiver.Pose : "");
+            if (!rx) return;
+            while (receiver.TryDequeueEvent(out string name, out Vector3 d))
+            {
+                // Same axis flips (axisGain sign) and stage rotation as positions, but no per-axis scale,
+                // so a diagonal swipe stays diagonal.
+                Vector3 w = Vector3.zero;
+                if (d.sqrMagnitude > 1e-8f)
+                {
+                    Vector3 g = mapper.axisGain;
+                    var flip = new Vector3(g.x < 0f ? -1f : 1f, g.y < 0f ? -1f : 1f, g.z < 0f ? -1f : 1f);
+                    w = mapper.transform.TransformDirection(Vector3.Scale(d, flip));
+                    w = w.sqrMagnitude > 1e-8f ? w.normalized : Vector3.zero;
+                }
+                GestureBus.Raise(new GestureEvent(name, w, OscPerformerReceiver.Now));
+            }
         }
 
         /// <summary>

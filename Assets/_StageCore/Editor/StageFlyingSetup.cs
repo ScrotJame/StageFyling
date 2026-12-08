@@ -5,7 +5,11 @@
 //        (Phase 3: layers, RT_LED, Cam_LED rig + Spout sender, Virtual LED Stage + Cam_Audience)
 //        (Phase 4: Volume_Space + Volume_Ocean, star dust, _Show = Timeline TL_Show_60s +
 //         timecode sync + Live Control panel + Art-Net sample)
-//   StageFlying > Setup > Run all
+//        (space phase: MoonGround lunar terrain, VFX_Asteroids, Hands = two-hand tracking)
+//   StageFlying > Setup > 4. Add Moon + Asteroids + Hands to open scene - adds / updates only those
+//        objects (+ materials, lunar palette, VP_* overrides) in the open scene, keeping manual
+//        tweaks; optionally rebuilds TL_Show_60s and re-binds it
+//   StageFlying > Setup > Run all (1 -> 2 -> 3; 3 already contains everything 4 adds)
 using System.IO;
 using Klak.Spout;
 using StageFlying.Cameras;
@@ -189,7 +193,8 @@ namespace StageFlying.EditorTools
             hdri.exposure.value = FixedEV100 - 4f;
             AddCommon(space, bloomIntensity: 0.25f);
             var fog2 = space.Add<Fog>(true);
-            fog2.enabled.value = false;
+            fog2.enabled.value = false; // crisp lunar horizon against the starfield
+            ApplyLunarVolumeOverrides(space, ocean);
 
             // Pre-vis (Cam_Audience only): dark arena, no fog, no tonemapping - the LED wall
             // already shows the tonemapped RT_LED image and must not be tonemapped twice.
@@ -240,6 +245,27 @@ namespace StageFlying.EditorTools
             sss.enabled.value = false;
         }
 
+        static T GetOrAdd<T>(VolumeProfile p) where T : VolumeComponent
+            => p.TryGet(out T c) ? c : p.Add<T>(false);
+
+        /// <summary>
+        /// Lunar look of the space phase, non-destructive (also used by menu 4 on existing profiles):
+        /// no fog (crisp horizon), shadow distance that covers the whole moon ground, near-black
+        /// indirect light (the HDRI sky ambient would grey out the crater shadows). The ocean
+        /// overrides the indirect multiplier back to 1, so the blend follows oceanMix.
+        /// </summary>
+        static void ApplyLunarVolumeOverrides(VolumeProfile space, VolumeProfile ocean)
+        {
+            if (space)
+            {
+                GetOrAdd<Fog>(space).enabled.Override(false);
+                GetOrAdd<HDShadowSettings>(space).maxShadowDistance.Override(90f);
+                GetOrAdd<IndirectLightingController>(space).indirectDiffuseLightingMultiplier.Override(0.12f);
+            }
+            if (ocean)
+                GetOrAdd<IndirectLightingController>(ocean).indirectDiffuseLightingMultiplier.Override(1f);
+        }
+
         /// <summary>
         /// VolumeProfile.Add() only creates the components in memory: they must be stored as
         /// sub-assets or the profile is empty after the next domain reload / Editor restart.
@@ -285,6 +311,138 @@ namespace StageFlying.EditorTools
             if (shaderName.StartsWith("HDRP/")) HDMaterial.ValidateMaterial(m);
             EditorUtility.SetDirty(m);
             return m;
+        }
+
+        // ------------------------------------------------------------------ Moon / asteroid materials
+        const string RegolithDetailPath = MaterialsDir + "/T_MoonRegolith_Detail.png";
+        const string AsteroidsDir = "Assets/_VFX/Asteroids";
+        const string AsteroidTexturesDir = AsteroidsDir + "/Textures";
+        const string AsteroidPrefabsDir = AsteroidsDir + "/Prefabs";
+
+        /// <summary>
+        /// M_MoonRegolith: HDRP/Lit, grey, smoothness 0.05. The large-scale albedo (dark crater bowls,
+        /// bright ejecta, maria) comes from MoonTerrain at runtime (_BaseColorMap via property block);
+        /// the fine grain is a tileable HDRP detail map (R albedo, G/A normal, B smoothness) ~2 m per tile.
+        /// M_Asteroid: HDRP/Lit textured rock with normal + mask map, GPU instancing on (Graphics.RenderMeshInstanced).
+        /// </summary>
+        static (Material moon, Material asteroid) MoonMaterials()
+        {
+            var detail = RegolithDetailTexture();
+            var moon = Mat("M_MoonRegolith", "HDRP/Lit", m =>
+            {
+                m.SetColor("_BaseColor", new Color(0.50f, 0.49f, 0.48f));
+                m.SetFloat("_Smoothness", 0.05f);
+                m.SetFloat("_Metallic", 0f);
+                if (detail)
+                {
+                    m.SetTexture("_DetailMap", detail);
+                    m.SetTextureScale("_DetailMap", new Vector2(40f, 40f)); // the mesh UV spans the ~82 m disc
+                    m.SetFloat("_DetailAlbedoScale", 1.2f);
+                    m.SetFloat("_DetailNormalScale", 1.0f);
+                    m.SetFloat("_DetailSmoothnessScale", 0f);
+                }
+            });
+            var astBase = AssetDatabase.LoadAssetAtPath<Texture2D>(AsteroidTexturesDir + "/T_Asteroid_BaseColor.png");
+            var astNorm = AssetDatabase.LoadAssetAtPath<Texture2D>(AsteroidTexturesDir + "/T_Asteroid_Normal.png");
+            var astMask = AssetDatabase.LoadAssetAtPath<Texture2D>(AsteroidTexturesDir + "/T_Asteroid_MaskMap.png");
+            var asteroid = Mat("M_Asteroid", "HDRP/Lit", m =>
+            {
+                m.SetColor("_BaseColor", astBase ? new Color(0.72f, 0.68f, 0.64f) : new Color(0.34f, 0.30f, 0.26f));
+                m.SetFloat("_Smoothness", 0.1f);
+                m.SetFloat("_Metallic", 0f);
+                if (astBase) m.SetTexture("_BaseColorMap", astBase);
+                if (astNorm) { m.SetTexture("_NormalMap", astNorm); m.SetFloat("_NormalScale", 1.15f); }
+                if (astMask)
+                {
+                    m.SetTexture("_MaskMap", astMask);
+                    m.SetFloat("_MetallicRemapMin", 0f);
+                    m.SetFloat("_MetallicRemapMax", 0.5f);
+                    m.SetFloat("_SmoothnessRemapMin", 0f);
+                    m.SetFloat("_SmoothnessRemapMax", 0.35f);
+                    m.SetFloat("_AORemapMin", 0.25f);
+                    m.SetFloat("_AORemapMax", 1f);
+                }
+                m.enableInstancing = true;
+            });
+            return (moon, asteroid);
+        }
+
+        /// <summary>Tileable 512^2 regolith grain (generated once, then kept: delete the PNG to regenerate).</summary>
+        static Texture2D RegolithDetailTexture()
+        {
+            if (!File.Exists(RegolithDetailPath))
+            {
+                Directory.CreateDirectory(MaterialsDir);
+                const int N = 512;
+                var h = new float[N * N];
+                var rng = new System.Random(4711);
+                // periodic value-noise fBm
+                int[] periods = { 8, 16, 32, 64, 128 };
+                float[] amps = { 1f, 0.55f, 0.35f, 0.22f, 0.14f };
+                for (int o = 0; o < periods.Length; o++)
+                {
+                    int P = periods[o];
+                    var lat = new float[P * P];
+                    for (int i = 0; i < lat.Length; i++) lat[i] = (float)rng.NextDouble();
+                    for (int y = 0; y < N; y++)
+                        for (int x = 0; x < N; x++)
+                        {
+                            float fx = x * P / (float)N, fy = y * P / (float)N;
+                            int x0 = (int)fx, y0 = (int)fy;
+                            float tx = fx - x0, ty = fy - y0;
+                            tx = tx * tx * (3f - 2f * tx); ty = ty * ty * (3f - 2f * ty);
+                            int x1 = (x0 + 1) % P, y1 = (y0 + 1) % P;
+                            float a = Mathf.Lerp(lat[y0 * P + x0], lat[y0 * P + x1], tx);
+                            float b = Mathf.Lerp(lat[y1 * P + x0], lat[y1 * P + x1], tx);
+                            h[y * N + x] += (Mathf.Lerp(a, b, ty) - 0.5f) * amps[o];
+                        }
+                }
+                // small craterlets (wrapped, so the tile stays seamless)
+                for (int c = 0; c < 70; c++)
+                {
+                    float cx = (float)rng.NextDouble() * N, cy = (float)rng.NextDouble() * N;
+                    float r = Mathf.Lerp(3f, 22f, Mathf.Pow((float)rng.NextDouble(), 2.5f));
+                    int ext = Mathf.CeilToInt(r * 2f);
+                    for (int dy = -ext; dy <= ext; dy++)
+                        for (int dx = -ext; dx <= ext; dx++)
+                        {
+                            float t = Mathf.Sqrt(dx * dx + dy * dy) / r;
+                            if (t >= 2f) continue;
+                            float v = t < 1f ? -0.6f * (1f - t * t) + 0.15f * t * t * t : 0.15f * (2f - t) * (2f - t);
+                            int px = (((int)cx + dx) % N + N) % N, py = (((int)cy + dy) % N + N) % N;
+                            h[py * N + px] += v;
+                        }
+                }
+                var tex = new Texture2D(N, N, TextureFormat.RGBA32, false, true);
+                var px32 = new Color32[N * N];
+                const float normalStrength = 6f;
+                for (int y = 0; y < N; y++)
+                    for (int x = 0; x < N; x++)
+                    {
+                        float hx = h[y * N + (x + 1) % N] - h[y * N + (x + N - 1) % N];
+                        float hy = h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x];
+                        var n = new Vector3(-hx * normalStrength, -hy * normalStrength, 1f).normalized;
+                        float alb = Mathf.Clamp01(0.5f + h[y * N + x] * 0.35f);
+                        px32[y * N + x] = new Color32((byte)(alb * 255f), (byte)((n.y * 0.5f + 0.5f) * 255f), 128, (byte)((n.x * 0.5f + 0.5f) * 255f));
+                    }
+                tex.SetPixels32(px32);
+                tex.Apply(false);
+                File.WriteAllBytes(RegolithDetailPath, tex.EncodeToPNG());
+                Object.DestroyImmediate(tex);
+                AssetDatabase.ImportAsset(RegolithDetailPath);
+                if (AssetImporter.GetAtPath(RegolithDetailPath) is TextureImporter ti)
+                {
+                    ti.textureType = TextureImporterType.Default;
+                    ti.sRGBTexture = false;              // HDRP detail maps are linear data
+                    ti.alphaSource = TextureImporterAlphaSource.FromInput;
+                    ti.wrapMode = TextureWrapMode.Repeat;
+                    ti.mipmapEnabled = true;
+                    ti.anisoLevel = 4;
+                    ti.textureCompression = TextureImporterCompression.CompressedHQ;
+                    ti.SaveAndReimport();
+                }
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(RegolithDetailPath);
         }
 
         // ------------------------------------------------------------------ Phase 3 helpers
@@ -375,6 +533,9 @@ namespace StageFlying.EditorTools
         /// TL_Show_60s: one Animation track driving ShowSceneState + the music.
         ///   00:00-00:20 space (star dust)            00:20-00:25 water portal (space -> ocean blend)
         ///   00:25-01:00 ocean: bubbles 24-26 s, fish 25-29 s, god rays 25-28 s
+        ///   moon ground: 1 from 0 s, cut to 0 in one frame at ~24.35 s (oceanMix ~0.95, the instant the
+        ///                seabed pops in, under the portal flash which peaks at 24.75 s)
+        ///   asteroids:   fade in 0-2 s, hold, fade out 19-21.5 s (gone early in the portal)
         /// Rebuilt from scratch every run (edit the curves here, not in the Timeline window).
         /// </summary>
         static (TimelineAsset, AnimationTrack, AudioTrack) BuildTimeline()
@@ -408,6 +569,10 @@ namespace StageFlying.EditorTools
             Curve("bubblePresence", false, 0f, 0f, s1 - 1f, 0f, s1 + 1f, 1f, L, 1f);
             Curve("fishPresence", false, 0f, 0f, s1, 0f, s1 + 4f, 1f, L, 1f);
             Curve("rayPresence", false, 0f, 0f, s1, 0f, s1 + 3f, 1f, L, 1f);
+            // oceanMix is a smoothstep from s0 to s1: it reaches 0.95 at ~87 % (= seabed swap)
+            float moonCut = s0 + 0.87f * (s1 - s0);
+            Curve("moonPresence", true, 0f, 1f, moonCut, 1f, moonCut + 1f / 30f, 0f, L, 0f);
+            Curve("asteroidPresence", false, 0f, 0f, 2f, 1f, s0 - 1f, 1f, s0 + 1.5f, 0f, L, 0f);
             AssetDatabase.AddObjectToAsset(clip, tl);
 
             var anim = tl.CreateTrack<AnimationTrack>(null, "Scene state");
@@ -669,6 +834,10 @@ namespace StageFlying.EditorTools
             envSo.FindProperty("cameraRig").objectReferenceValue = rig; // haze starts at the flight plane
             envSo.ApplyModifiedPropertiesWithoutUndo();
 
+            // --- space phase: lunar ground, asteroid field, two-hand tracking
+            var (moon, asteroids, _) = AddMoonAsteroidsHands(stage.transform, vfxRoot.transform, camGo.transform, receiver, mapper);
+            ApplyLunarPalette(env);
+
             // --- Virtual LED Stage pre-vis (layer StagePrevis, seen only by Cam_Audience)
             var vs = new GameObject("VirtualStage");
             var ledGo = new GameObject("LED_Wall_Curved");
@@ -734,6 +903,8 @@ namespace StageFlying.EditorTools
             stso.FindProperty("godRays").objectReferenceValue = raysR;
             stso.FindProperty("seabed").objectReferenceValue = seabed.GetComponent<Renderer>();
             stso.ApplyModifiedPropertiesWithoutUndo();
+            SetRef(state, "moon", moon);
+            SetRef(state, "asteroids", asteroids);
             var animator = showGo.AddComponent<Animator>();
             var audio = showGo.AddComponent<AudioSource>();
             audio.playOnAwake = false;
@@ -772,6 +943,219 @@ namespace StageFlying.EditorTools
             EditorBuildSettings.scenes = list.ToArray();
             AssetDatabase.SaveAssets();
             Debug.Log("[StageFlying] Scene built: " + ScenePath);
+        }
+
+        // ------------------------------------------------------------------ Moon + asteroids + hands
+        /// <summary>Sets an object reference by field name; warns (instead of throwing) if the field is missing.</summary>
+        static void SetRef(Object target, string field, Object value)
+        {
+            if (!target) return;
+            var so = new SerializedObject(target);
+            var p = so.FindProperty(field);
+            if (p == null || p.propertyType != SerializedPropertyType.ObjectReference)
+            {
+                Debug.LogWarning($"[StageFlying] {target.GetType().Name}.{field} not found (renamed?): wire it by hand in the Inspector.");
+                return;
+            }
+            p.objectReferenceValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static GameObject ChildOf(Transform parent, string name)
+        {
+            var t = parent.Find(name);
+            if (t) return t.gameObject;
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            return go;
+        }
+
+        static T GetOrAddComponent<T>(GameObject go) where T : Component
+            => go.TryGetComponent(out T c) ? c : go.AddComponent<T>();
+
+        /// <summary>
+        /// Creates or updates (idempotent: existing objects are reused, so transform / Inspector tweaks
+        /// survive) MoonGround (Stage), VFX_Asteroids (VFX) and Hands (Stage), all on the LED camera layer.
+        /// </summary>
+        static (MoonTerrain, AsteroidField, HandsMotion) AddMoonAsteroidsHands(
+            Transform stage, Transform vfx, Transform ledCamera, OscPerformerReceiver receiver, StageCoordinateMapper mapper)
+        {
+            var (mMoon, mAsteroid) = MoonMaterials();
+
+            var moonGo = ChildOf(stage, "MoonGround");
+            var moon = GetOrAddComponent<MoonTerrain>(moonGo); // adds MeshFilter + MeshRenderer
+            var moonR = moonGo.GetComponent<MeshRenderer>();
+            moonR.sharedMaterial = mMoon;
+            moonR.shadowCastingMode = ShadowCastingMode.On;   // craters shadow themselves under the low sun
+            moonR.receiveShadows = true;
+            SetLayer(moonGo, LayerWorld);
+
+            var astGo = ChildOf(vfx, "VFX_Asteroids");
+            var asteroids = GetOrAddComponent<AsteroidField>(astGo);
+            SetRef(asteroids, "material", mAsteroid);
+            AssignAsteroidMeshes(asteroids);
+            BuildAsteroidPrefabs(mAsteroid);
+            SetRef(asteroids, "terrain", moon);
+            SetRef(asteroids, "viewer", ledCamera);
+            SetLayer(astGo, LayerWorld);
+
+            var handsGo = ChildOf(stage, "Hands");
+            var hands = GetOrAddComponent<HandsMotion>(handsGo);
+            SetRef(hands, "receiver", receiver);
+            SetRef(hands, "mapper", mapper);
+            return (moon, asteroids, hands);
+        }
+
+        /// <summary>Space palette of StageEnvironment: harsh low white sun, near-black ambient + faint earthshine.</summary>
+        static void ApplyLunarPalette(StageEnvironment env)
+        {
+            if (!env) return;
+            var so = new SerializedObject(env);
+            void C(string f, Color v) { var p = so.FindProperty(f); if (p != null) p.colorValue = v; else Debug.LogWarning("[StageFlying] StageEnvironment." + f + " missing"); }
+            void F(string f, float v) { var p = so.FindProperty(f); if (p != null) p.floatValue = v; else Debug.LogWarning("[StageFlying] StageEnvironment." + f + " missing"); }
+            void V(string f, Vector3 v) { var p = so.FindProperty(f); if (p != null) p.vector3Value = v; else Debug.LogWarning("[StageFlying] StageEnvironment." + f + " missing"); }
+            void B(string f, bool v) { var p = so.FindProperty(f); if (p != null) p.boolValue = v; else Debug.LogWarning("[StageFlying] StageEnvironment." + f + " missing"); }
+            C("spaceLightColor", new Color(1f, 0.98f, 0.95f));
+            F("spaceKeyLightLux", 12000f);
+            C("spaceAmbientTop", new Color(0.02f, 0.03f, 0.06f));
+            C("spaceAmbientBottom", new Color(0.004f, 0.004f, 0.006f));
+            B("driveKeyLightAngle", true);
+            V("oceanLightEuler", new Vector3(72f, -20f, 0f));
+            V("spaceLightEuler", new Vector3(18f, -65f, 0f));
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        [MenuItem("StageFlying/Setup/4. Add Moon + Asteroids + Hands to open scene", priority = 14)]
+        public static void AddMoonAsteroidsHandsToOpenScene()
+        {
+            const FindObjectsInactive inc = FindObjectsInactive.Include;
+            var mapper = Object.FindFirstObjectByType<StageCoordinateMapper>(inc);
+            var env = Object.FindFirstObjectByType<StageEnvironment>(inc);
+            var state = Object.FindFirstObjectByType<ShowSceneState>(inc);
+            var receiver = Object.FindFirstObjectByType<OscPerformerReceiver>(inc);
+            var rig = Object.FindFirstObjectByType<StageCameraRig>(inc);
+            Transform cam = null;
+            if (rig && rig.LedCamera) cam = rig.LedCamera.transform;
+            else { var camGo = GameObject.Find("Cam_LED"); if (camGo) cam = camGo.transform; }
+            if (!mapper || !env)
+            {
+                EditorUtility.DisplayDialog("StageFlying", "The open scene has no Stage (StageCoordinateMapper) or VFX (StageEnvironment) object.\nBuild the scene with 'StageFlying/Setup/3. Build main scene' first.", "OK");
+                return;
+            }
+            if (!state) Debug.LogWarning("[StageFlying] no ShowSceneState in the scene: moon / asteroids are not driven by the Timeline.");
+            if (!receiver) Debug.LogWarning("[StageFlying] no OscPerformerReceiver in the scene: Hands has no input.");
+            if (!cam) Debug.LogWarning("[StageFlying] Cam_LED not found: AsteroidField.viewer left empty.");
+
+            EnsureLayers();
+            var (moon, asteroids, _) = AddMoonAsteroidsHands(mapper.transform, env.transform, cam, receiver, mapper);
+            ApplyLunarPalette(env);
+
+            var space = AssetDatabase.LoadAssetAtPath<VolumeProfile>(SpaceProfile);
+            var ocean = AssetDatabase.LoadAssetAtPath<VolumeProfile>(OceanProfile);
+            ApplyLunarVolumeOverrides(space, ocean);
+            if (space) Persist(space);
+            if (ocean) Persist(ocean);
+
+            if (state)
+            {
+                SetRef(state, "moon", moon);
+                SetRef(state, "asteroids", asteroids);
+
+                if (!state.TryGetComponent(out PlayableDirector director))
+                    director = Object.FindFirstObjectByType<PlayableDirector>(inc);
+                bool rebuilt = false;
+                if (director && EditorUtility.DisplayDialog("StageFlying",
+                        "Rebuild the show Timeline (TL_Show_60s) with the moon / asteroid curves?\n\n" +
+                        "Hand edits made to TL_Show_60s in the Timeline window are lost. 'Keep' leaves the Timeline as it is " +
+                        "(the moon then shows during the whole space + portal phase, asteroids stay off until you key asteroidPresence).",
+                        "Rebuild + re-bind", "Keep"))
+                {
+                    if (director.playableAsset)
+                        foreach (var o in director.playableAsset.outputs)
+                            if (o.sourceObject) director.ClearGenericBinding(o.sourceObject);
+                    var (timeline, animTrack, musicTrack) = BuildTimeline();
+                    director.playableAsset = timeline;
+                    var animator = GetOrAddComponent<Animator>(state.gameObject);
+                    director.SetGenericBinding(animTrack, animator);
+                    if (musicTrack && state.TryGetComponent(out AudioSource audio)) director.SetGenericBinding(musicTrack, audio);
+                    EditorUtility.SetDirty(director);
+                    rebuilt = true;
+                }
+                if (!rebuilt)
+                {
+                    // no curves for the new fields: show moon + asteroids statically in space (ShowSceneState hides them in the ocean)
+                    var so = new SerializedObject(state);
+                    var mp = so.FindProperty("moonPresence");
+                    if (mp != null) mp.floatValue = 1f;
+                    var ap = so.FindProperty("asteroidPresence");
+                    if (ap != null) ap.floatValue = 1f;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                }
+                EditorUtility.SetDirty(state);
+            }
+
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.MarkSceneDirty(mapper.gameObject.scene);
+            Debug.Log("[StageFlying] MoonGround, VFX_Asteroids and Hands added / updated in " + mapper.gameObject.scene.name + " (save the scene).");
+        }
+
+        static void AssignAsteroidMeshes(AsteroidField asteroids)
+        {
+            if (!asteroids) return;
+            var meshes = new System.Collections.Generic.List<Mesh>();
+            AsteroidField.LoadEditorAsteroidMeshes(meshes);
+            if (meshes.Count == 0) return;
+            var so = new SerializedObject(asteroids);
+            var prop = so.FindProperty("asteroidMeshes");
+            if (prop == null) return;
+            prop.arraySize = meshes.Count;
+            for (int i = 0; i < meshes.Count; i++)
+                prop.GetArrayElementAtIndex(i).objectReferenceValue = meshes[i];
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(asteroids);
+        }
+
+        static void BuildAsteroidPrefabs(Material asteroidMat)
+        {
+            var meshes = new System.Collections.Generic.List<Mesh>();
+            AsteroidField.LoadEditorAsteroidMeshes(meshes);
+            if (meshes.Count == 0) return;
+            Directory.CreateDirectory(AsteroidPrefabsDir);
+            int layer = L(LayerWorld);
+            if (layer < 0) layer = 0;
+            for (int i = 0; i < meshes.Count; i++)
+            {
+                var mesh = meshes[i];
+                if (!mesh) continue;
+                string prefabName = mesh.name.StartsWith("SM_") ? "PF_" + mesh.name.Substring(3) : "PF_" + mesh.name;
+                string path = $"{AsteroidPrefabsDir}/{prefabName}.prefab";
+                var go = new GameObject(prefabName) { layer = layer };
+                var mf = go.AddComponent<MeshFilter>();
+                mf.sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = asteroidMat;
+                mr.shadowCastingMode = ShadowCastingMode.On;
+                mr.receiveShadows = true;
+                PrefabUtility.SaveAsPrefabAsset(go, path);
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        [MenuItem("StageFlying/Setup/5. Build Asteroid Prefabs & Assign Assets", priority = 15)]
+        public static void BuildAsteroidAssetsAndAssign()
+        {
+            EnsureLayers();
+            var (_, mAsteroid) = MoonMaterials();
+            BuildAsteroidPrefabs(mAsteroid);
+            var fields = Object.FindObjectsByType<AsteroidField>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var f in fields)
+            {
+                SetRef(f, "material", mAsteroid);
+                AssignAsteroidMeshes(f);
+                EditorSceneManager.MarkSceneDirty(f.gameObject.scene);
+            }
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[StageFlying] Asteroid prefabs built in {AsteroidPrefabsDir} and assigned to {fields.Length} AsteroidField(s).");
         }
     }
 }
