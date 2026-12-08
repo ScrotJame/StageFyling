@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using StageFlying;
+using StageFlying.Show;
 using StageFlying.VFX;
 using UnityEngine;
 
@@ -212,6 +213,142 @@ namespace StageFlying.EditorTools.Tests
                 PerformerState.Speed = 0f;
                 Object.DestroyImmediate(go);
             }
+        }
+
+        [Test]
+        public void PlungeController_FastDownwardCrossing_TriggersOceanImpactAndSightLineDir()
+        {
+            var root = new GameObject("TestPlungeRoot");
+            var camGo = new GameObject("Cam_LED");
+            try
+            {
+                camGo.transform.position = new Vector3(0f, 3.6f, -13f);
+                var state = root.AddComponent<ShowSceneState>();
+                var env = root.AddComponent<StageEnvironment>();
+                var bubbles = root.AddComponent<ParticleField>();
+                var ctrl = root.AddComponent<OceanPlungeController>();
+                ctrl.ConfigureForRuntime(state, null, env, bubbles, null, camGo.transform, null, null);
+                ctrl.InteractiveMode = true;
+                ctrl.WaterSurfaceY = 3.8f;
+
+                PerformerState.Valid = true;
+                PerformerState.Position = new Vector3(-4.2f, 4.3f, 0f);
+                PerformerState.Velocity = new Vector3(0f, -0.5f, 0f);
+                PerformerState.Speed = 0.5f;
+                ctrl.StepSimulation(1f / 60f);
+                Assert.IsFalse(ctrl.InOcean, "Precondition: start above sea surface");
+
+                // Plunge steeply downward past 3.8m on the left side of stage
+                PerformerState.Position = new Vector3(-4.2f, 3.5f, 0f);
+                PerformerState.Velocity = new Vector3(0f, -6.5f, 0f);
+                PerformerState.Speed = 6.5f;
+                ctrl.StepSimulation(1f / 60f);
+
+                Assert.IsTrue(ctrl.InOcean, "Expected fast downward crossing to enter Ocean");
+                Assert.Greater(ctrl.PlungeEnvelope, 0.8f, "Expected high plunge burst envelope");
+                Assert.Greater(bubbles.PlungeBurst, 0.6f, "Expected bubbles PlungeBurst driven");
+                Assert.Less(env.PlungeDirection.x, -0.15f, "Expected sight-line projected impact on left side of backdrop");
+                Assert.Greater(env.PlungeDirection.z, 0.8f, "Expected forward intersection behind performer");
+            }
+            finally
+            {
+                PerformerState.Valid = false;
+                PerformerState.Velocity = Vector3.zero;
+                PerformerState.Speed = 0f;
+                Object.DestroyImmediate(camGo);
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void PlungeController_HorizontalSwimInHysteresisBand_DoesNotFlicker()
+        {
+            var root = new GameObject("TestPlungeHysteresis");
+            try
+            {
+                var state = root.AddComponent<ShowSceneState>();
+                var ctrl = root.AddComponent<OceanPlungeController>();
+                ctrl.ConfigureForRuntime(state, null, null, null, null, null, null, null);
+                ctrl.InteractiveMode = true;
+                ctrl.WaterSurfaceY = 3.8f;
+
+                PerformerState.Valid = true;
+                PerformerState.Position = new Vector3(0f, 4.3f, 0f);
+                PerformerState.Velocity = new Vector3(0f, -0.5f, 0f);
+                ctrl.StepSimulation(1f / 60f);
+
+                // Plunge into ocean
+                PerformerState.Position = new Vector3(0f, 3.3f, 0f);
+                PerformerState.Velocity = new Vector3(0f, -5.5f, 0f);
+                ctrl.StepSimulation(1f / 60f);
+                Assert.IsTrue(ctrl.InOcean);
+
+                // Decay initial envelope, then oscillate horizontally within [3.50, 4.15] (below exit ceiling 4.25)
+                for (int i = 0; i < 180; i++)
+                {
+                    float y = 3.82f + 0.30f * Mathf.Sin(i * 0.2f);
+                    PerformerState.Position = new Vector3(Mathf.Sin(i * 0.05f) * 4f, y, 0f);
+                    PerformerState.Velocity = new Vector3(2.5f, 0.4f * Mathf.Cos(i * 0.2f), 0f);
+                    ctrl.StepSimulation(1f / 60f);
+                    Assert.IsTrue(ctrl.InOcean, "Swimming near surface inside hysteresis band must not flicker back to Space");
+                }
+                Assert.Less(ctrl.PlungeEnvelope, 0.05f, "Must not re-trigger splash while staying inside hysteresis band");
+            }
+            finally
+            {
+                PerformerState.Valid = false;
+                PerformerState.Velocity = Vector3.zero;
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void PlungeController_DisableInteractiveMode_ClearsPlungeOverrides()
+        {
+            var root = new GameObject("TestPlungeReset");
+            try
+            {
+                var state = root.AddComponent<ShowSceneState>();
+                var env = root.AddComponent<StageEnvironment>();
+                var bubbles = root.AddComponent<ParticleField>();
+                var ctrl = root.AddComponent<OceanPlungeController>();
+                ctrl.ConfigureForRuntime(state, null, env, bubbles, null, null, null, null);
+                ctrl.InteractiveMode = true;
+                ctrl.WaterSurfaceY = 3.8f;
+
+                PerformerState.Valid = true;
+                PerformerState.Position = new Vector3(0f, 4.5f, 0f);
+                PerformerState.Velocity = Vector3.zero;
+                ctrl.StepSimulation(1f / 60f);
+
+                PerformerState.Position = new Vector3(0f, 3.4f, 0f);
+                PerformerState.Velocity = new Vector3(0f, -6f, 0f);
+                ctrl.StepSimulation(1f / 60f);
+                Assert.Greater(ctrl.PlungeEnvelope, 0.5f);
+
+                ctrl.InteractiveMode = false;
+                ctrl.StepSimulation(1f / 60f);
+                Assert.AreEqual(0f, ctrl.PlungeEnvelope, 1e-4f);
+                Assert.AreEqual(0f, bubbles.PlungeBurst, 1e-4f);
+                Assert.AreEqual(0f, env.PlungeIntensity, 1e-4f);
+                Assert.AreEqual(0f, state.portal, 1e-4f);
+            }
+            finally
+            {
+                PerformerState.Valid = false;
+                PerformerState.Velocity = Vector3.zero;
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void PlungeController_MissingViewer_FallsBackSafelyWithoutNaN()
+        {
+            Vector3 dir = OceanPlungeController.ComputeBackdropImpactDirection(
+                Vector3.zero, false, new Vector3(2f, 3.8f, 1f), new Vector3(0f, 4f, 0f), 45f);
+            Assert.IsFalse(float.IsNaN(dir.x) || float.IsNaN(dir.y) || float.IsNaN(dir.z));
+            Assert.AreEqual(1f, dir.magnitude, 1e-3f);
+            Assert.Greater(dir.z, 0f);
         }
     }
 }
