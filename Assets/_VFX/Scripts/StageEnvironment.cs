@@ -19,6 +19,11 @@ namespace StageFlying.VFX
     [ExecuteAlways, DefaultExecutionOrder(-10)]
     public sealed class StageEnvironment : MonoBehaviour
     {
+        public static float CurrentOceanMix { get; private set; } = 1f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => CurrentOceanMix = 1f;
+
         public float DeepGain { get => deepGain; set => deepGain = Mathf.Max(0f, value); }
         public float ShallowGain { get => shallowGain; set => shallowGain = Mathf.Max(0f, value); }
         public float ViewerFill { get => viewerFill; set => viewerFill = Mathf.Max(0f, value); }
@@ -167,6 +172,7 @@ namespace StageFlying.VFX
 
         void Update()
         {
+            CurrentOceanMix = oceanMix;
             float t = (Application.isPlaying ? Time.time : (float)(System.DateTime.Now.TimeOfDay.TotalSeconds % 1000.0)) * causticsSpeed;
             RenderCaustics(t);
             if (keyLight && keyLight.cookie != _rt) AssignCookie();
