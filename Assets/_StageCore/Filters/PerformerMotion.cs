@@ -27,8 +27,18 @@ namespace StageFlying
         public static float Uprightness;     // 0 = body axis horizontal or head down, 1 = upright
         public static float Speed;           // |Velocity|
         public static bool Tracked;          // live tracker data (false = holding / waiting)
+        public static bool AutonomousSwim;   // true while MathFlightPilot drives autonomous flight/swimming
         public static bool Valid;            // a PerformerMotion is running
         // Hand gestures (pose / events by name): see GestureBus.
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics()
+        {
+            Position = Velocity = Vector3.zero;
+            Rotation = Quaternion.identity;
+            Pitch = Uprightness = Speed = 0f;
+            Tracked = AutonomousSwim = Valid = false;
+        }
 
         public static readonly int PosId = Shader.PropertyToID("_PerformerPos");
         public static readonly int VelId = Shader.PropertyToID("_PerformerVel");
@@ -39,9 +49,14 @@ namespace StageFlying
     public sealed class PerformerMotion : MonoBehaviour
     {
         public enum Attitude { Auto, Flying, Upright }
+        public enum FlightSource { Auto, TrackerOnly, MathPilot }
 
         [SerializeField] OscPerformerReceiver receiver;
         [SerializeField] StageCoordinateMapper mapper;
+        [SerializeField] FlightSource flightSource = FlightSource.MathPilot;
+        [SerializeField, Tooltip("Even in Auto mode, ignore OSC tracker while swimming underwater so swimming stays completely autonomous.")]
+        bool freeSwimIgnoresOsc = true;
+        [SerializeField] MathFlightPilot pilot;
         [Tooltip("Normalised [-1, 1] position shown before the tracker sends its first sample (upright, facing the audience).")]
         [SerializeField] Vector3 restPosition = new Vector3(0f, -0.2f, 0f);
 
@@ -67,6 +82,12 @@ namespace StageFlying
         [SerializeField] Vector2 verticalRange = new Vector2(0.65f, 0.9f);
         [Tooltip("Max nose up / down (deg) when flying horizontally along a climbing or sinking path.")]
         [SerializeField, Range(0f, 90f)] float maxFlightPitch = 45f;
+        [Tooltip("Max pitch (deg) during a steep head-first plunge or underwater dive.")]
+        [SerializeField, Range(45f, 89f)] float maxDivePitch = 82f;
+        [Tooltip("Downward speed (m/s) past which the flyer pitches head-first instead of standing upright.")]
+        [SerializeField] float diveSpeedThreshold = 1.8f;
+        [Tooltip("Subtle body bank/roll (deg) while carving horizontal turns underwater or in flight.")]
+        [SerializeField, Range(0f, 45f)] float swimBankAngle = 22f;
         [Tooltip("Time constant (s) of the horizontal <-> upright blend.")]
         [SerializeField] float uprightSmoothing = 0.35f;
         [Tooltip("While upright, turn (deg/s) to face the audience (-Z). 0 = keep the flight heading.")]
@@ -78,10 +99,17 @@ namespace StageFlying
         double _lastSampleTime;
         float _headingYaw = 180f; // stage-local flight heading, degrees (0 = upstage, 180 = audience)
         float _upright = 1f;    // 0 = horizontal, 1 = upright (smoothed)
+        float _bankRoll;
         Vector3 _prevPublished;
-        bool _hasPrev;
+        Vector3 _prevMathWorldPos;
+        Vector3 _mathWorldVel;
+        bool _hasPrev, _hasMathPrev;
 
         public bool UsingTracker { get; private set; }
+        public bool UsingMathPilot { get; private set; }
+        public FlightSource Source { get => flightSource; set => flightSource = value; }
+        public MathFlightPilot Pilot => pilot;
+        public void CycleSource() => flightSource = (FlightSource)(((int)flightSource + 1) % 3);
         /// <summary>Live Control: position One-Euro min cutoff (Hz) and beta.</summary>
         public float PositionMinCutoff { get => positionFilter.minCutoff; set => positionFilter.minCutoff = Mathf.Max(0.01f, value); }
         public float PositionBeta { get => positionFilter.beta; set => positionFilter.beta = Mathf.Max(0f, value); }
@@ -95,28 +123,45 @@ namespace StageFlying
         {
             receiver = FindFirstObjectByType<OscPerformerReceiver>();
             mapper = FindFirstObjectByType<StageCoordinateMapper>();
+            pilot = GetComponent<MathFlightPilot>();
         }
 
         void OnEnable()
         {
             if (!mapper) mapper = FindFirstObjectByType<StageCoordinateMapper>();
             if (!receiver) receiver = FindFirstObjectByType<OscPerformerReceiver>();
+            if (!pilot) pilot = GetComponent<MathFlightPilot>();
             _posFilter.Reset();
             _rotFilter.Reset();
             _hasPrev = false;
+            _hasMathPrev = false;
+            _bankRoll = 0f;
+            _mathWorldVel = Vector3.zero;
             _upright = attitude == Attitude.Flying ? 0f : 1f;
             _headingYaw = 180f;
             _lastSequence = 0;
         }
 
-        void OnDisable() { PerformerState.Valid = false; GestureBus.SetPose(""); }
+        void OnDisable() { PerformerState.Valid = false; PerformerState.AutonomousSwim = false; GestureBus.SetPose(""); }
+
+        public static bool ShouldUseMathPilot(FlightSource source, bool trackerLive, bool hasPilot, bool inOcean, bool freeSwimIgnoresOsc)
+        {
+            if (!hasPilot || source == FlightSource.TrackerOnly) return false;
+            if (source == FlightSource.MathPilot) return true;
+            return !trackerLive || (freeSwimIgnoresOsc && inOcean);
+        }
 
         void Update()
         {
             if (!mapper) return;
             float dtFrame = Mathf.Max(Time.deltaTime, 1e-4f);
             bool trackerLive = receiver && receiver.isActiveAndEnabled && receiver.IsTracking;
-            UsingTracker = trackerLive;
+            bool inOcean = StageFlying.VFX.StageEnvironment.CurrentOceanMix > 0.5f;
+            bool hasPilot = pilot && pilot.isActiveAndEnabled;
+            bool useMath = ShouldUseMathPilot(flightSource, trackerLive, hasPilot, inOcean, freeSwimIgnoresOsc);
+            bool useTracker = !useMath && trackerLive;
+            UsingTracker = useTracker;
+            UsingMathPilot = useMath;
             var kb = Keyboard.current;
             if (kb != null && attitudeKey != Key.None && kb[attitudeKey].wasPressedThisFrame)
                 attitude = (Attitude)(((int)attitude + 1) % 3);
@@ -124,8 +169,9 @@ namespace StageFlying
             Vector3 renderPos;
             Quaternion renderRot;
 
-            if (trackerLive)
+            if (useTracker)
             {
+                _hasMathPrev = false;
                 // Filter once per *new* sample, with the real time between samples.
                 if (receiver.TryGetSample(_lastSequence, out var s))
                 {
@@ -146,8 +192,22 @@ namespace StageFlying
                 renderPos = _posFilter.Value + _posFilter.Velocity * ahead;
                 renderRot = _rotFilter.Value;
             }
+            else if (useMath)
+            {
+                Vector3 norm = pilot.SampleNormalised(dtFrame);
+                renderPos = mapper.NormalisedToWorld(norm);
+                Vector3 instVel = _hasMathPrev ? (renderPos - _prevMathWorldPos) / dtFrame : Vector3.zero;
+                _prevMathWorldPos = renderPos;
+                _hasMathPrev = true;
+                _mathWorldVel = Vector3.Lerp(_mathWorldVel, instVel, 1f - Mathf.Exp(-dtFrame * 14f));
+                Quaternion targetRot = VelocityFacing(_mathWorldVel, dtFrame);
+                _rotFilter.Filter(targetRot, dtFrame, rotationFilter);
+                renderRot = _rotFilter.Value;
+                _lastSequence = 0;
+            }
             else
             {
+                _hasMathPrev = false;
                 if (_posFilter.Initialized)
                 {
                     renderPos = _posFilter.Value; // tracker lost: hold the last pose
@@ -163,15 +223,15 @@ namespace StageFlying
             }
 
             transform.SetPositionAndRotation(renderPos, renderRot);
-            Publish(renderPos, renderRot, dtFrame, trackerLive);
-            PublishGestures(trackerLive);
+            Publish(renderPos, renderRot, dtFrame, useTracker || useMath, useMath);
+            PublishGestures();
         }
 
         /// <summary>Tracker pose / events (by name) -> GestureBus, event directions converted to world.</summary>
-        void PublishGestures(bool trackerLive)
+        void PublishGestures()
         {
             bool rx = receiver && receiver.isActiveAndEnabled;
-            GestureBus.SetPose(trackerLive && rx ? receiver.Pose : "");
+            GestureBus.SetPose(rx ? receiver.Pose : "");
             if (!rx) return;
             while (receiver.TryDequeueEvent(out string name, out Vector3 d))
             {
@@ -196,47 +256,83 @@ namespace StageFlying
         Quaternion VelocityFacing(Vector3 worldVel, float dt)
         {
             Quaternion stageRot = mapper.transform.rotation;
+            Vector3 vLocal = Quaternion.Inverse(stageRot) * worldVel;
+            bool streamlined = StageFlying.VFX.StageEnvironment.CurrentOceanMix > 0.5f || vLocal.y < -diveSpeedThreshold;
+            return ComputeVelocityAttitude(
+                stageRot, worldVel, dt, attitude, uprightWhenHovering, hoverSpeed, flySpeed,
+                verticalRange, maxFlightPitch, maxDivePitch, uprightSmoothing, faceAudienceSpeed,
+                streamlined, swimBankAngle, ref _upright, ref _headingYaw, ref _bankRoll);
+        }
+
+        /// <summary>
+        /// Pure attitude solver from world velocity. When streamlined (diving head-first or swimming
+        /// underwater), aligns the body axis along the 3D velocity vector (up to maxDivePitch) with
+        /// gentle roll banking into horizontal turns; otherwise retains upright aerial hover/climb.
+        /// </summary>
+        public static Quaternion ComputeVelocityAttitude(
+            Quaternion stageRot, Vector3 worldVel, float dt, Attitude mode, bool uprightWhenHovering,
+            float hoverSpeed, float flySpeed, Vector2 verticalRange, float maxFlightPitch, float maxDivePitch,
+            float uprightSmoothing, float faceAudienceSpeed, bool streamlined, float swimBankAngle,
+            ref float upright, ref float headingYaw, ref float bankRoll)
+        {
+            dt = Mathf.Max(dt, 1e-4f);
             Vector3 v = Quaternion.Inverse(stageRot) * worldVel;
             float h = new Vector2(v.x, v.z).magnitude;
             float speed = v.magnitude;
 
             float target;
-            switch (attitude)
+            switch (mode)
             {
                 case Attitude.Flying: target = 0f; break;
                 case Attitude.Upright: target = 1f; break;
                 default:
-                    float vertical = speed > 1e-3f ? SmoothStep(verticalRange.x, verticalRange.y, Mathf.Abs(v.y) / speed) : 0f;
-                    float slow = 1f - SmoothStep(hoverSpeed, flySpeed, speed);
-                    target = uprightWhenHovering ? Mathf.Max(vertical, slow)
-                        : speed < hoverSpeed ? _upright : vertical; // still: hold
+                    if (streamlined && speed > 0.05f)
+                    {
+                        target = 0f;
+                    }
+                    else
+                    {
+                        float vertical = speed > 1e-3f ? SmoothStep(verticalRange.x, verticalRange.y, Mathf.Abs(v.y) / speed) : 0f;
+                        float slow = 1f - SmoothStep(hoverSpeed, flySpeed, speed);
+                        target = uprightWhenHovering ? Mathf.Max(vertical, slow)
+                            : speed < hoverSpeed ? upright : vertical;
+                    }
                     break;
             }
-            _upright = Mathf.Lerp(_upright, target, 1f - Mathf.Exp(-dt / Mathf.Max(uprightSmoothing, 1e-3f)));
+            float smoothT = streamlined ? Mathf.Min(uprightSmoothing, 0.16f) : uprightSmoothing;
+            upright = Mathf.Lerp(upright, target, 1f - Mathf.Exp(-dt / Mathf.Max(smoothT, 1e-3f)));
 
-            // Heading follows horizontal travel, less and less as the body comes upright
-            // (an upright performer drifting sideways should not spin about the vertical).
-            if (h > 0.2f)
+            float prevYaw = headingYaw;
+            float minH = streamlined ? 0.05f : 0.2f;
+            if (h > minH)
             {
-                float k = (1f - _upright) * (1f - Mathf.Exp(-dt * 8f));
-                _headingYaw = Mathf.LerpAngle(_headingYaw, Mathf.Atan2(v.x, v.z) * Mathf.Rad2Deg, k);
+                float k = (1f - upright) * (1f - Mathf.Exp(-dt * 8f));
+                headingYaw = Mathf.LerpAngle(headingYaw, Mathf.Atan2(v.x, v.z) * Mathf.Rad2Deg, k);
             }
-            if (_upright > 0.5f && faceAudienceSpeed > 0f) // standing in the air: face the audience
-                _headingYaw = Mathf.MoveTowardsAngle(_headingYaw, 180f, faceAudienceSpeed * _upright * dt);
-            _headingYaw = Mathf.Repeat(_headingYaw + 180f, 360f) - 180f;
+            if (upright > 0.5f && faceAudienceSpeed > 0f)
+                headingYaw = Mathf.MoveTowardsAngle(headingYaw, 180f, faceAudienceSpeed * upright * dt);
+            headingYaw = Mathf.Repeat(headingYaw + 180f, 360f) - 180f;
 
-            // Horizontal flight pitches along the path (nose up climbing, down sinking).
-            float flight = Mathf.Clamp(-Mathf.Atan2(v.y, Mathf.Max(h, 1e-3f)) * Mathf.Rad2Deg, -maxFlightPitch, maxFlightPitch);
-            flight *= SmoothStep(0.05f, hoverSpeed, speed); // no noisy pitch when nearly still
-            float pitch = Mathf.Lerp(flight, -90f, _upright);
-            return stageRot * Quaternion.Euler(pitch, _headingYaw, 0f);
+            float yawRate = Mathf.DeltaAngle(prevYaw, headingYaw) / dt;
+            float targetBank = streamlined && swimBankAngle > 0f
+                ? Mathf.Clamp(-yawRate * 0.22f, -swimBankAngle, swimBankAngle) * (1f - upright)
+                : 0f;
+            bankRoll = Mathf.Lerp(bankRoll, targetBank, 1f - Mathf.Exp(-dt * 6f));
+
+            float pitchLimit = streamlined ? maxDivePitch : maxFlightPitch;
+            float flight = Mathf.Clamp(-Mathf.Atan2(v.y, Mathf.Max(h, 1e-3f)) * Mathf.Rad2Deg, -pitchLimit, pitchLimit);
+            flight *= SmoothStep(0.05f, hoverSpeed, speed);
+            float pitch = Mathf.Lerp(flight, -90f, upright);
+            return stageRot * Quaternion.Euler(pitch, headingYaw, bankRoll);
         }
 
         static float SmoothStep(float a, float b, float x) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(a, b, x));
 
-        void Publish(Vector3 pos, Quaternion rot, float dt, bool tracked)
+        void Publish(Vector3 pos, Quaternion rot, float dt, bool tracked, bool useMath)
         {
-            Vector3 vel = tracked || !_hasPrev ? _posFilter.Velocity : (pos - _prevPublished) / dt;
+            Vector3 vel = useMath ? _mathWorldVel
+                : (tracked && !useMath) || !_hasPrev ? _posFilter.Velocity
+                : (pos - _prevPublished) / dt;
             if (!tracked && _hasPrev) vel = Vector3.Lerp(PerformerState.Velocity, vel, 1f - Mathf.Exp(-dt * 12f));
             _prevPublished = pos;
             _hasPrev = true;
@@ -250,6 +346,7 @@ namespace StageFlying
             PerformerState.Pitch = -Mathf.Asin(Mathf.Clamp(fwd.y, -1f, 1f)) * Mathf.Rad2Deg;
             PerformerState.Uprightness = Mathf.Clamp01(fwd.y);
             PerformerState.Tracked = tracked;
+            PerformerState.AutonomousSwim = useMath;
             PerformerState.Valid = true;
 
             Shader.SetGlobalVector(PerformerState.PosId, new Vector4(pos.x, pos.y, pos.z, 1f));

@@ -19,6 +19,11 @@ namespace StageFlying.VFX
     [ExecuteAlways, DefaultExecutionOrder(-10)]
     public sealed class StageEnvironment : MonoBehaviour
     {
+        public static float CurrentOceanMix { get; private set; } = 1f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => CurrentOceanMix = 1f;
+
         public float DeepGain { get => deepGain; set => deepGain = Mathf.Max(0f, value); }
         public float ShallowGain { get => shallowGain; set => shallowGain = Mathf.Max(0f, value); }
         public float ViewerFill { get => viewerFill; set => viewerFill = Mathf.Max(0f, value); }
@@ -30,6 +35,27 @@ namespace StageFlying.VFX
         public float LightIntensity { get => lightIntensity; set => lightIntensity = Mathf.Max(0f, value); }
         /// <summary>Live Control: water hue shift in degrees (-180..180).</summary>
         public float WaterHue { get => waterHue; set => waterHue = Mathf.Clamp(value, -180f, 180f); }
+        /// <summary>Decaying high-speed plunge optical-flow envelope (0..1).</summary>
+        public float PlungeEnvelope { get => _plungeEnvelope; set => _plungeEnvelope = Mathf.Clamp01(value); }
+        /// <summary>Plunge splash/streak intensity (0..1, pushed as _StagePlunge.w).</summary>
+        public float PlungeIntensity { get => _plungeIntensity; set => _plungeIntensity = Mathf.Clamp01(value); }
+        /// <summary>Unit object-space direction on OceanBackdrop where the performer pierces the sea.</summary>
+        public Vector3 PlungeDirection { get => _plungeDirection; set => _plungeDirection = value; }
+
+        public void ClearPlunge()
+        {
+            _plungeEnvelope = 0f;
+            _plungeIntensity = 0f;
+            _plungeDirection = Vector3.forward;
+            portal = 0f;
+            PushPlungeGlobals();
+        }
+
+        public void PushPlungeGlobals()
+        {
+            Vector3 pd = _plungeDirection.sqrMagnitude > 1e-4f ? _plungeDirection.normalized : Vector3.forward;
+            Shader.SetGlobalVector(IdPlunge, new Vector4(pd.x, pd.y, pd.z, _plungeIntensity));
+        }
 
         [Header("Key light + caustics cookie")]
         [SerializeField] Light keyLight;
@@ -86,6 +112,8 @@ namespace StageFlying.VFX
         [SerializeField] Vector3 spaceLightEuler = new Vector3(18f, -65f, 0f);
         [Tooltip("Extra optical-flow speed at the peak of the water portal (the dive through the surface).")]
         [SerializeField] float portalFlowBoost = 6f;
+        [Tooltip("Peak extra optical-flow surge during a high-speed performer ocean plunge.")]
+        [SerializeField] float plungeFlowBoost = 15f;
 
         [Header("Optical flow")]
         [SerializeField] float velocityGain = 1.0f;      // flow per m/s of vertical speed
@@ -98,6 +126,8 @@ namespace StageFlying.VFX
         Material _mat;
         Vector2 _flow;
         float _flowSpeed, _depth;
+        float _plungeEnvelope, _plungeIntensity;
+        Vector3 _plungeDirection = Vector3.forward;
 
         static readonly int IdLightDir = Shader.PropertyToID("_StageLightDir");
         static readonly int IdLightColor = Shader.PropertyToID("_StageLightColor");
@@ -110,6 +140,7 @@ namespace StageFlying.VFX
         static readonly int IdWater = Shader.PropertyToID("_StageWaterParams");
         static readonly int IdDepthGain = Shader.PropertyToID("_StageDepthGain");
         static readonly int IdLook = Shader.PropertyToID("_StageLook");
+        static readonly int IdPlunge = Shader.PropertyToID("_StagePlunge");
         static readonly int IdCTime = Shader.PropertyToID("_CausticsTime");
         static readonly int IdBase = Shader.PropertyToID("_Base");
         static readonly int IdGain = Shader.PropertyToID("_Gain");
@@ -167,6 +198,7 @@ namespace StageFlying.VFX
 
         void Update()
         {
+            CurrentOceanMix = oceanMix;
             float t = (Application.isPlaying ? Time.time : (float)(System.DateTime.Now.TimeOfDay.TotalSeconds % 1000.0)) * causticsSpeed;
             RenderCaustics(t);
             if (keyLight && keyLight.cookie != _rt) AssignCookie();
@@ -194,6 +226,7 @@ namespace StageFlying.VFX
             Shader.SetGlobalTexture(IdCausticsTex, _rt);
             Shader.SetGlobalVector(IdCausticsParams, new Vector4(1f / Mathf.Max(0.1f, cookieSize), causticsOnFish * m, 0f, 0f));
             Shader.SetGlobalVector(IdLook, new Vector4(lightIntensity, waterHue * Mathf.Deg2Rad, m, portal));
+            PushPlungeGlobals();
             float hazeStart = cameraRig && cameraRig.LedCamera ? Mathf.Max(0f, cameraRig.FlightPlaneDistance) : hazeStartDistance;
             Shader.SetGlobalVector(IdWater, new Vector4(hazeStart, deepY, shallowY, 0f));
             Shader.SetGlobalVector(IdDepthGain, new Vector4(deepGain, shallowGain, viewerFill, 0f));
@@ -215,8 +248,9 @@ namespace StageFlying.VFX
                 diveRate = -v.y * velocityGain + pitch01 * pitchGain * (0.4f + PerformerState.Speed * 0.3f);
                 lateral = v.x * lateralGain;
             }
-            // the dive through the water portal: the world streams past fast for a moment
+            // the dive through the water portal / high-speed ocean plunge: the world streams past fast
             diveRate += portalFlowBoost * Mathf.Sin(portal * Mathf.PI);
+            diveRate += plungeFlowBoost * _plungeIntensity * _plungeEnvelope;
             float k = 1f - Mathf.Exp(-flowSmoothing * dt);
             _flowSpeed = Mathf.Lerp(_flowSpeed, diveRate, k);
             // world streams UP past a diving performer -> decrease the V offset

@@ -97,7 +97,7 @@ namespace StageFlying.Show
             }
             _lastMix = m;
 
-            if (fish) fish.Presence = fishPresence;
+            if (fish) fish.Presence = m > 0.05f ? fishPresence : 0f;
             if (bubbles) bubbles.Presence = bubblePresence;
             if (starDust) starDust.Presence = starPresence;
 

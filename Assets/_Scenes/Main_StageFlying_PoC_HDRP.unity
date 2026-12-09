@@ -858,6 +858,7 @@ GameObject:
   m_Component:
   - component: {fileID: 468520915}
   - component: {fileID: 468520914}
+  - component: {fileID: 468520916}
   m_Layer: 0
   m_Name: Performer
   m_TagString: Untagged
@@ -879,6 +880,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StageFlying.PerformerMotion
   receiver: {fileID: 474747883}
   mapper: {fileID: 357719752}
+  flightSource: 2
+  freeSwimIgnoresOsc: 1
+  pilot: {fileID: 468520916}
   restPosition: {x: 0, y: -0.2, z: 0}
   positionFilter:
     minCutoff: 0.6
@@ -896,6 +900,9 @@ MonoBehaviour:
   flySpeed: 0.9
   verticalRange: {x: 0.65, y: 0.9}
   maxFlightPitch: 45
+  maxDivePitch: 82
+  diveSpeedThreshold: 1.8
+  swimBankAngle: 22
   uprightSmoothing: 0.35
   faceAudienceSpeed: 60
 --- !u!4 &468520915
@@ -906,15 +913,31 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 468520913}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalRotation: {x: -0.7071068, y: 0, z: 0, w: 0.7071068}
+  m_LocalPosition: {x: 0, y: 1, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 949563672}
   - {fileID: 1911044243}
   m_Father: {fileID: 357719753}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: -90, y: 0, z: 0}
+--- !u!114 &468520916
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 468520913}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a9f88a5ba7dddf04886fa5ab8b5a14b2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StageFlying.MathFlightPilot
+  pattern: 2
+  speedScale: 1
+  horizontalSpan: 0.84
+  depthSpan: 0.4
 --- !u!1 &468697654
 GameObject:
   m_ObjectHideFlags: 0
@@ -1885,6 +1908,8 @@ MonoBehaviour:
   swimDuration: 4
   swimBlendTime: 0.25
   swimEdge: 0.8
+  followSwimmerWhenNoGesture: 1
+  swimFollowSpeedThreshold: 1.1
   presence: 1
 --- !u!1 &1080259260
 GameObject:
@@ -2180,6 +2205,7 @@ MonoBehaviour:
   oceanLightEuler: {x: 72, y: -20, z: 0}
   spaceLightEuler: {x: 18, y: -65, z: 0}
   portalFlowBoost: 6
+  plungeFlowBoost: 15
   velocityGain: 1
   pitchGain: 2.5
   lateralGain: 0.6
@@ -2458,8 +2484,8 @@ Transform:
   m_GameObject: {fileID: 1761871751}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: 4.125, z: 0}
-  m_LocalScale: {x: 0.0008, y: 3.875, z: 0.0008}
+  m_LocalPosition: {x: 0, y: 4.5, z: -0.25000003}
+  m_LocalScale: {x: 0.0008, y: 3.5, z: 0.0008}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 451548140}
@@ -3007,6 +3033,7 @@ GameObject:
   - component: {fileID: 1938648824}
   - component: {fileID: 1938648823}
   - component: {fileID: 1938648822}
+  - component: {fileID: 1938648830}
   m_Layer: 0
   m_Name: _Show
   m_TagString: Untagged
@@ -3034,8 +3061,11 @@ MonoBehaviour:
   views: {fileID: 709737444}
   show: {fileID: 1938648824}
   artNet: {fileID: 1938648823}
+  plunge: {fileID: 1938648830}
+  flightPilot: {fileID: 468520916}
   visibleOnStart: 1
   toggleKey: 95
+  plungeKey: 30
   width: 360
 --- !u!114 &1938648823
 MonoBehaviour:
@@ -3236,12 +3266,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1c6b80ebb9921ce4da61a9e598909091, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StageFlying.Show.ShowSceneState
-  oceanMix: 1
+  oceanMix: 0
   portal: 0
-  starPresence: 0
-  bubblePresence: 1
-  fishPresence: 1
-  rayPresence: 1
+  starPresence: 1
+  bubblePresence: 0
+  fishPresence: 0
+  rayPresence: 0
   moonPresence: 1
   asteroidPresence: 1
   oceanVolume: {fileID: 912444310}
@@ -3270,6 +3300,36 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1938648830
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1938648821}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b38d365f699c31c4cbe8fd43eb74670b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StageFlying.Show.OceanPlungeController
+  interactiveMode: 1
+  autoSwitchByAltitude: 0
+  waterSurfaceY: 3.8
+  hysteresis: 0.35
+  minPlungeSpeed: 2.2
+  oceanEnterTime: 0.4
+  oceanExitTime: 0.65
+  splashRingDuration: 1.15
+  plungeDecayRate: 1.35
+  sceneState: {fileID: 1938648828}
+  director: {fileID: 1938648825}
+  timecodeSync: {fileID: 1938648824}
+  environment: {fileID: 1549680594}
+  bubbles: {fileID: 1712093399}
+  fish: {fileID: 1032086280}
+  viewer: {fileID: 831090290}
+  backdrop: {fileID: 1886745815}
+  pilot: {fileID: 468520916}
 --- !u!1 &2010001001
 GameObject:
   m_ObjectHideFlags: 0
@@ -3394,7 +3454,7 @@ MonoBehaviour:
   generateAlbedo: 1
   albedoResolution: 512
   mariaStrength: 0.35
-  presence: 1
+  presence: 0
 --- !u!1 &2010002001
 GameObject:
   m_ObjectHideFlags: 0
@@ -3445,7 +3505,7 @@ MonoBehaviour:
   terrain: {fileID: 2010001005}
   viewer: {fileID: 831090290}
   levitatePose: two_cupped
-  presence: 1
+  presence: 0
   levitation: 0
   seed: 1234
   groundCount: 160
@@ -3462,11 +3522,12 @@ MonoBehaviour:
   rockRestitution: 0.45
   sleepSpeed: 0.06
   acceptCuppedHands: 1
-  cuppedCurl: {x: 0.38, y: 0.92}
+  cuppedCurl: {x: 0.24, y: 0.95}
   requirePullUp: 1
-  liftPullHeight: 0.18
-  liftPullSpeed: 0.2
-  cuppedHoldTime: 0.08
+  liftPullHeight: 0.1
+  liftPullSpeed: 0.12
+  cuppedHoldTime: 0.05
+  cuppedDropGrace: 0.35
   levitationTime: {x: 0.6, y: 1.2}
   hoverBand: {x: 1, y: 6}
   rippleDelay: 0.07

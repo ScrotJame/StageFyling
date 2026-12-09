@@ -105,6 +105,12 @@ namespace StageFlying.VFX
                  "arrives at the edge and mills there instead of piling against it.")]
         [SerializeField, Range(0.3f, 1f)] float swimEdge = 0.8f;
 
+        [Header("Autonomous swimmer slipstream (no hand tracker needed)")]
+        [SerializeField, Tooltip("When no hand gesture pose is active, let fast swimming automatically guide the school along the swimmer's path.")]
+        bool followSwimmerWhenNoGesture = true;
+        [SerializeField, Tooltip("Minimum performer speed (m/s) before the school streams along with the swimmer.")]
+        float swimFollowSpeedThreshold = 1.1f;
+
         [Header("Show")]
         [Tooltip("0 = hidden (not drawn), 1 = full size. Driven by ShowSceneState from the show Timeline; fish grow in / shrink out.")]
         [SerializeField, Range(0f, 1f)] float presence = 1f;
@@ -114,7 +120,7 @@ namespace StageFlying.VFX
         MaterialPropertyBlock _mpb;
         int _kInit, _kSim, _allocated;
         readonly FishBehaviourMixer _mixer = new FishBehaviourMixer();
-        FishBehaviour _builtinGather, _builtinOrbit, _builtinSwim; // runtime presets mirroring the Inspector settings
+        FishBehaviour _builtinGather, _builtinOrbit, _builtinSwim, _builtinPlungeScatter, _builtinFollowSwim; // runtime presets mirroring the Inspector settings
 
         static readonly int IdFishIn = Shader.PropertyToID("_FishIn");
         static readonly int IdFishOut = Shader.PropertyToID("_FishOut");
@@ -125,6 +131,7 @@ namespace StageFlying.VFX
         public int Count { get => count; set => count = Mathf.Clamp(value, 64, 1024); }
         public float RepelRadius { get => repelRadius; set => repelRadius = Mathf.Max(0f, value); }
         public float Presence { get => presence; set => presence = Mathf.Clamp01(value); }
+        public bool FollowSwimmerWhenNoGesture { get => followSwimmerWhenNoGesture; set => followSwimmerWhenNoGesture = value; }
         /// <summary>Blended behaviour amounts (0..1) and the flow direction (world), for HUDs.</summary>
         public float RingAmount => _mixer.RingAmount;
         public float FlowAmount => _mixer.FlowDir.w;
@@ -222,13 +229,41 @@ namespace StageFlying.VFX
             return null;
         }
 
-        void OnGestureEvent(GestureEvent e) => _mixer.Trigger(BehaviourFor(e.Name), e.Direction);
+        void OnGestureEvent(GestureEvent e) => HandleGestureEvent(e);
 
-        void UpdateGesture(float dt)
+        public void HandleGestureEvent(GestureEvent e)
         {
+            EnsureBuiltins();
+            SyncBuiltins();
+            _mixer.Trigger(BehaviourFor(e.Name), e.Direction);
+        }
+
+        /// <summary>Radial shockwave scatter triggered when the performer plunges into the ocean.</summary>
+        public void TriggerPlungeShockwave(float intensity)
+        {
+            EnsureBuiltins();
+            float k = Mathf.Clamp01(intensity);
+            _builtinPlungeScatter.flowSpeed = Mathf.Lerp(4.2f, 8.8f, k);
+            _builtinPlungeScatter.flowSteer = Mathf.Lerp(3.5f, 7f, k);
+            _mixer.Trigger(_builtinPlungeScatter, Vector3.zero);
+        }
+
+        public void UpdateGesture(float dt)
+        {
+            EnsureBuiltins();
             SyncBuiltins();
             var pose = PerformerState.Valid ? BehaviourFor(GestureBus.Pose) : null;
+            if (!pose && followSwimmerWhenNoGesture && presence > 0.2f && PerformerState.Valid
+                && string.IsNullOrEmpty(GestureBus.Pose) && PerformerState.Speed >= swimFollowSpeedThreshold)
+            {
+                pose = _builtinFollowSwim;
+            }
             _mixer.Update(pose, dt, transform, PerformerState.Velocity);
+        }
+
+        void EnsureBuiltins()
+        {
+            if (!_builtinGather) CreateBuiltins();
         }
 
         void CreateBuiltins()
@@ -236,6 +271,8 @@ namespace StageFlying.VFX
             _builtinGather = MakeBuiltin("Built-in Gather");
             _builtinOrbit = MakeBuiltin("Built-in Orbit");
             _builtinSwim = MakeBuiltin("Built-in Swim");
+            _builtinPlungeScatter = MakeBuiltin("Built-in Plunge Scatter");
+            _builtinFollowSwim = MakeBuiltin("Built-in Follow Swim");
             SyncBuiltins();
         }
 
@@ -247,12 +284,20 @@ namespace StageFlying.VFX
             return b;
         }
 
+        static void SafeDestroy(UnityEngine.Object o)
+        {
+            if (!o) return;
+            if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
+        }
+
         void DestroyBuiltins()
         {
-            if (_builtinGather) Destroy(_builtinGather);
-            if (_builtinOrbit) Destroy(_builtinOrbit);
-            if (_builtinSwim) Destroy(_builtinSwim);
-            _builtinGather = _builtinOrbit = _builtinSwim = null;
+            SafeDestroy(_builtinGather);
+            SafeDestroy(_builtinOrbit);
+            SafeDestroy(_builtinSwim);
+            SafeDestroy(_builtinPlungeScatter);
+            SafeDestroy(_builtinFollowSwim);
+            _builtinGather = _builtinOrbit = _builtinSwim = _builtinPlungeScatter = _builtinFollowSwim = null;
         }
 
         /// <summary>Copies the Inspector settings into the built-in presets (live tuning).</summary>
@@ -270,6 +315,24 @@ namespace StageFlying.VFX
             s.blendIn = Mathf.Max(swimBlendTime, 1e-3f);
             s.blendOut = 2f * s.blendIn;
             s.duration = swimDuration;
+
+            var ps = _builtinPlungeScatter;
+            ps.movement = FishBehaviour.Movement.Flow;
+            ps.flowDirection = FishBehaviour.FlowDirection.AwayFromPerformer;
+            ps.flowEdge = 0.95f;
+            ps.blendIn = 0.06f;
+            ps.blendOut = 0.75f;
+            ps.duration = 1.15f;
+
+            var fs = _builtinFollowSwim;
+            fs.movement = FishBehaviour.Movement.Flow;
+            fs.flowDirection = FishBehaviour.FlowDirection.PerformerVelocity;
+            fs.flowSpeed = 3.2f;
+            fs.flowSteer = 1.8f;
+            fs.flowEdge = 0.88f;
+            fs.blendIn = 0.45f;
+            fs.blendOut = 0.9f;
+            fs.duration = 4f;
         }
 
         void SetRing(FishBehaviour b, float radius, float thickness, float speed, float oneWay)

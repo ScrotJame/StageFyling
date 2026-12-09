@@ -33,8 +33,11 @@ namespace StageFlying.Show
         [SerializeField] AudienceViewSwitcher views;
         [SerializeField] ShowTimecodeSync show;
         [SerializeField] ArtNetUplight artNet;
+        [SerializeField] OceanPlungeController plunge;
+        [SerializeField] MathFlightPilot flightPilot;
         [SerializeField] bool visibleOnStart = true;
         [SerializeField] Key toggleKey = Key.F2;
+        [SerializeField] Key plungeKey = Key.P;
         [SerializeField] float width = 360f;
 
         static readonly Color PanelColor = new Color(0.05f, 0.07f, 0.09f, 0.86f);
@@ -44,7 +47,7 @@ namespace StageFlying.Show
 
         Canvas _canvas;
         RectTransform _content;
-        Text _status, _playLabel, _clockLabel, _artNetLabel;
+        Text _status, _playLabel, _clockLabel, _artNetLabel, _modeLabel, _pathLabel, _envSwitchLabel;
         Image[] _viewImages;
         float _statusTimer;
         readonly System.Collections.Generic.List<Slider> _sliders = new System.Collections.Generic.List<Slider>();
@@ -68,11 +71,15 @@ namespace StageFlying.Show
         ShowTimecodeSync.ClockSource _shownSource = (ShowTimecodeSync.ClockSource)(-1);
         bool _shownArtNet = true;
         int _shownPackets;
+        int _shownPlungeMode = -1;
+        int _shownPathMode = -1;
+        int _shownEnvTarget = -1;
 
         void Update()
         {
             var kb = Keyboard.current;
             if (kb != null && kb[toggleKey].wasPressedThisFrame) _canvas.enabled = !_canvas.enabled;
+            if (kb != null && plungeKey != Key.None && kb[plungeKey].wasPressedThisFrame) ToggleEnvironmentWithAction();
 
             _fpsFrames++;
             _fpsTimer += Time.unscaledDeltaTime;
@@ -136,6 +143,82 @@ namespace StageFlying.Show
             }
             if (views && _viewImages != null)
                 for (int i = 0; i < _viewImages.Length; i++) _viewImages[i].color = i == views.Current ? Accent * 0.8f : ButtonColor;
+            if (plunge && _modeLabel)
+            {
+                int m = plunge.InteractiveMode ? 1 : 0;
+                if (m != _shownPlungeMode)
+                {
+                    _shownPlungeMode = m;
+                    _modeLabel.text = plunge.InteractiveMode ? "Mode: Free Plunge" : "Mode: Timeline 60s";
+                }
+            }
+            if (plunge && _envSwitchLabel)
+            {
+                int target = plunge.InOcean ? 1 : 0;
+                if (target != _shownEnvTarget)
+                {
+                    _shownEnvTarget = target;
+                    _envSwitchLabel.text = target == 0 ? "Jump -> Ocean [P]" : "Rise -> Moon [P]";
+                }
+            }
+            if (flightPilot && performer && _pathLabel)
+            {
+                int pm = CurrentPathMode();
+                if (pm != _shownPathMode)
+                {
+                    _shownPathMode = pm;
+                    _pathLabel.text = pm == 0 ? "Math: Free" : pm == 1 ? "Auto Cycle" : "Tracker";
+                }
+            }
+        }
+
+        int CurrentPathMode()
+        {
+            if (performer && performer.Source == PerformerMotion.FlightSource.TrackerOnly) return 2;
+            if (flightPilot && flightPilot.CurrentPattern == MathFlightPilot.Pattern.DiveAndSwimCycle) return 1;
+            return 0;
+        }
+
+        void CyclePathMode()
+        {
+            if (!performer || !flightPilot) return;
+            int next = (CurrentPathMode() + 1) % 3;
+            if (next == 0)
+            {
+                performer.Source = PerformerMotion.FlightSource.MathPilot;
+                if (plunge) plunge.AutoSwitchByAltitude = false;
+                flightPilot.CurrentPattern = plunge && plunge.InOcean
+                    ? MathFlightPilot.Pattern.UnderwaterSwimOnly
+                    : MathFlightPilot.Pattern.SpaceFlightOnly;
+            }
+            else if (next == 1)
+            {
+                performer.Source = PerformerMotion.FlightSource.MathPilot;
+                if (plunge) plunge.AutoSwitchByAltitude = true;
+                flightPilot.CurrentPattern = MathFlightPilot.Pattern.DiveAndSwimCycle;
+            }
+            else
+            {
+                performer.Source = PerformerMotion.FlightSource.TrackerOnly;
+                if (plunge) plunge.AutoSwitchByAltitude = false;
+            }
+            RefreshStatus();
+        }
+
+        public void ToggleEnvironmentWithAction()
+        {
+            if (performer) performer.Source = PerformerMotion.FlightSource.MathPilot;
+            if (plunge) plunge.ToggleEnvironmentWithAction();
+            else if (flightPilot) flightPilot.TriggerPlungeToOcean(flightPilot.LastNormalised);
+            RefreshStatus();
+        }
+
+        public void TriggerInstantPlunge()
+        {
+            if (performer) performer.Source = PerformerMotion.FlightSource.MathPilot;
+            if (plunge) plunge.RequestPlungeToOcean();
+            else if (flightPilot) flightPilot.TriggerPlungeToOcean(flightPilot.LastNormalised);
+            RefreshStatus();
         }
 
         // ------------------------------------------------------------------ build
@@ -183,6 +266,20 @@ namespace StageFlying.Show
                 _playLabel = Button(row, "Pause", () => show.TogglePause()).GetComponentInChildren<Text>();
                 Button(row, "Restart", () => show.Restart());
                 _clockLabel = Button(row, "Clock", () => show.CycleSource()).GetComponentInChildren<Text>();
+            }
+            if (plunge || flightPilot)
+            {
+                Section("Environment & free flight");
+                if (plunge || flightPilot)
+                {
+                    var envRow = Row();
+                    _envSwitchLabel = Button(envRow, "Jump -> Ocean [P]", ToggleEnvironmentWithAction).GetComponentInChildren<Text>();
+                }
+                var row = Row();
+                if (plunge)
+                    _modeLabel = Button(row, "Mode: Free Plunge", () => { plunge.InteractiveMode = !plunge.InteractiveMode; RefreshStatus(); }).GetComponentInChildren<Text>();
+                if (flightPilot && performer)
+                    _pathLabel = Button(row, "Math: Free", CyclePathMode).GetComponentInChildren<Text>();
             }
 
             Section("Look");

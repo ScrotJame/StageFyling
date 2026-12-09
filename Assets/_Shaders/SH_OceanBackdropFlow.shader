@@ -50,7 +50,8 @@ Shader "StageFlying/OceanBackdropFlow"
             float _SnowAmount, _StreakLength, _SunGlow, _Brightness;
             float4 _StarColor, _NebulaA, _NebulaB, _PortalColor;
             float _StarAmount;
-            float4 _StageFlow; // x = horizontal offset, y = vertical offset, z = flow speed (for streaks), w = depth 0..1
+            float4 _StageFlow;   // x = horizontal offset, y = vertical offset, z = flow speed (for streaks), w = depth 0..1
+            float4 _StagePlunge; // xyz = unit impact direction on backdrop sphere, w = plunge intensity 0..1
 
             struct Attributes { float3 positionOS : POSITION; };
             struct Varyings { float4 positionCS : SV_POSITION; float3 dirOS : TEXCOORD0; };
@@ -138,17 +139,38 @@ Shader "StageFlying/OceanBackdropFlow"
                 return col;
             }
 
-            // expanding ring of light (the water surface rushing past) + caustic ripples
+            // expanding ring of light (the water surface rushing past) + caustic ripples + sight-line plunge splash rays
             float3 PortalGlow(float3 dir, float2 uv, float phase)
             {
                 float env = sin(phase * 3.14159265);
-                float ang = acos(clamp(dir.z, -1.0, 1.0));          // angle from the stage axis (+Z, behind the wall)
+                float plungeAmt = saturate(_StagePlunge.w);
+                float3 axis = plungeAmt > 0.001 ? normalize(_StagePlunge.xyz) : float3(0, 0, 1);
+                float ang = acos(clamp(dot(dir, axis), -1.0, 1.0));
                 float radius = lerp(0.05, 1.9, phase * phase);
-                float ring = exp(-pow((ang - radius) / 0.16, 2.0));
+                float ringWidth = lerp(0.16, 0.22, plungeAmt);
+                float ring = exp(-pow((ang - radius) / ringWidth, 2.0));
                 float ripple = Noise(uv * float2(40, 20) + float2(0, phase * 6.0));
                 float inner = saturate(1.0 - ang / max(radius, 1e-3)) * 0.35;
                 float flash = smoothstep(0.75, 0.95, phase) * (1.0 - smoothstep(0.95, 1.0, phase));
-                return _PortalColor.rgb * (env * (ring * (0.8 + 0.6 * ripple) + inner * ripple) + flash * 0.9);
+
+                // radial foam/spray streaks around the performer's actual water entry point (NaN-safe & seamless)
+                float spray = 0.0;
+                if (plungeAmt > 0.001)
+                {
+                    float3 refUp = abs(axis.y) < 0.95 ? float3(0, 1, 0) : float3(1, 0, 0);
+                    float3 tU = normalize(cross(refUp, axis));
+                    float3 tV = cross(axis, tU);
+                    float pu = dot(dir, tU);
+                    float pv = dot(dir, tV);
+                    float rad2 = pu * pu + pv * pv;
+                    float2 radialUnit = rad2 > 1e-8 ? float2(pu, pv) * rsqrt(rad2) : float2(1, 0);
+                    float rays = Noise(radialUnit * 3.0 + float2(0, ang * 7.0 - phase * 11.0));
+                    float secondRing = exp(-pow((ang - radius * 0.62) / 0.11, 2.0));
+                    spray = (pow(saturate(rays), 2.0) * (ring * 1.4 + secondRing * 0.9 + inner * 0.6)) * plungeAmt * env;
+                }
+
+                float3 splashCol = lerp(_PortalColor.rgb, float3(0.85, 0.97, 1.0), plungeAmt * 0.55);
+                return splashCol * (env * (ring * (0.8 + 0.6 * ripple) + inner * ripple) + flash * 0.9 + spray * 1.35);
             }
 
             float4 frag(Varyings i) : SV_Target
@@ -156,7 +178,7 @@ Shader "StageFlying/OceanBackdropFlow"
                 float3 dir = normalize(i.dirOS);
                 // equirect-ish UV; flow scrolls V (vertical streaming) and U (lateral)
                 float2 uv = float2(atan2(dir.x, dir.z) / 6.2831853, dir.y * 0.5);
-                float streak = saturate(abs(_StageFlow.z) * 0.25) * _StreakLength;
+                float streak = (saturate(abs(_StageFlow.z) * 0.25) + saturate(_StagePlunge.w) * 1.35) * _StreakLength;
                 float mixOcean = saturate(_StageLook.z);
 
                 float3 col = 0;
