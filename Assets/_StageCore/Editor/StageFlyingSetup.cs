@@ -939,6 +939,8 @@ namespace StageFlying.EditorTools
 
             AddPlungeDemo(performer, motion, showGo, state, director, sync, env, bubbles, fish, camGo.transform, backdrop.transform, panel);
 
+            AddProjectorMode(systems, mapper, rig, motion, new[] { body.GetComponent<Renderer>(), head.GetComponent<Renderer>() }, cableGo, asteroids);
+
             EditorSceneManager.SaveScene(scene, ScenePath);
             var list = new System.Collections.Generic.List<EditorBuildSettingsScene> { new EditorBuildSettingsScene(ScenePath, true) };
             foreach (var s in EditorBuildSettings.scenes) if (s.path != ScenePath) list.Add(new EditorBuildSettingsScene(s.path, false));
@@ -1257,6 +1259,43 @@ namespace StageFlying.EditorTools
                 EditorSceneManager.SaveScene(scene);
             AssetDatabase.SaveAssets();
             Debug.Log("[StageFlying] MathFlightPilot + OceanPlungeController wired and saved in " + scene.name);
+        }
+        // ------------------------------------------------------------------ Level 2 projector mode
+        /// <summary>Level 2 projector mode: inactive unless StageFlying.exe -sfProjector (see ProjectorMode).</summary>
+        static void AddProjectorMode(GameObject systems, StageCoordinateMapper mapper, StageCameraRig rig, PerformerMotion motion,
+                                     Renderer[] proxy, GameObject cable, AsteroidField asteroids)
+        {
+            var pm = GetOrAddComponent<ProjectorMode>(systems);
+            pm.Configure(mapper, rig, motion, proxy, cable ? new[] { cable } : new GameObject[0], asteroids);
+            EditorUtility.SetDirty(pm);
+        }
+
+        [MenuItem("StageFlying/Setup/7. Add Projector Mode to open scene", priority = 17)]
+        public static void AddProjectorModeToOpenScene()
+        {
+            const FindObjectsInactive inc = FindObjectsInactive.Include;
+            var receiver = Object.FindFirstObjectByType<OscPerformerReceiver>(inc);
+            var mapper = Object.FindFirstObjectByType<StageCoordinateMapper>(inc);
+            var rig = Object.FindFirstObjectByType<StageCameraRig>(inc);
+            var motion = Object.FindFirstObjectByType<PerformerMotion>(inc);
+            var asteroids = Object.FindFirstObjectByType<AsteroidField>(inc);
+            if (!receiver || !mapper || !rig || !motion)
+            {
+                Debug.LogError("[StageFlying] Open scene is missing OscPerformerReceiver, StageCoordinateMapper, StageCameraRig or PerformerMotion.");
+                return;
+            }
+            var proxy = new System.Collections.Generic.List<Renderer>();
+            foreach (var n in new[] { "ProxyBody", "ProxyHead" })
+            {
+                var t = motion.transform.Find(n);
+                if (t && t.TryGetComponent(out Renderer r)) proxy.Add(r);
+            }
+            var cable = Object.FindFirstObjectByType<CableRig>(inc);
+            AddProjectorMode(receiver.gameObject, mapper, rig, motion, proxy.ToArray(), cable ? cable.gameObject : null, asteroids);
+            var scene = mapper.gameObject.scene;
+            EditorSceneManager.MarkSceneDirty(scene);
+            if (!string.IsNullOrEmpty(scene.path)) EditorSceneManager.SaveScene(scene);
+            Debug.Log($"[StageFlying] ProjectorMode wired ({proxy.Count} proxy renderers, cable={(cable ? "yes" : "no")}) and saved in {scene.name}");
         }
     }
 }

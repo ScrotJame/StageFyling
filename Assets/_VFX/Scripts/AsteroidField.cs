@@ -113,6 +113,9 @@ namespace StageFlying.VFX
         [SerializeField, Tooltip("Where the tracker's normalised hand cube [-1,1]^3 maps (own mapping, behind the flight plane).")]
         Vector3 handBoxCenter = new Vector3(0f, 3.2f, 8f);
         [SerializeField] Vector3 handBoxExtents = new Vector3(10f, 3.2f, 6f);
+        [SerializeField, Tooltip("Projector mode: hand force fields sit where Cam_LED (viewer) sees the hands, at the hand box depth, instead of the hand box mapping.")]
+        bool useViewRayHands;
+        public bool UseViewRayHands { get => useViewRayHands; set => useViewRayHands = value; }
         [SerializeField, Tooltip("Hand influence radius, metres.")]
         float handRadius = 2.8f;
         [SerializeField, Tooltip("How fast rocks take on the hand's velocity (1/s).")]
@@ -502,7 +505,9 @@ namespace StageFlying.VFX
         {
             bool poseCupped = GestureBus.IsPose(levitatePose);
             bool handsTracked = HandsState.Valid && HandsState.BothTracked;
-            bool handsCupped = handsTracked && IsCupped(HandsState.Left.Curl) && IsCupped(HandsState.Right.Curl);
+            // Curl-based cupping only when the tracker measures curl (the projector body tracker sends -1).
+            bool curlKnown = HandsState.Left.CurlKnown && HandsState.Right.CurlKnown;
+            bool handsCupped = handsTracked && curlKnown && IsCupped(HandsState.Left.Curl) && IsCupped(HandsState.Right.Curl);
             bool cuppedNow = poseCupped || (acceptCuppedHands && handsCupped);
 
             // Track a short rolling low-water mark of hand Y even before cupping completes, so
@@ -597,6 +602,14 @@ namespace StageFlying.VFX
 
         bool IsCupped(float curl) => curl >= cuppedCurl.x && curl <= cuppedCurl.y;
 
+        /// <summary>The point on the ray eye -> point whose distance along forward is depth (point itself if behind the eye).</summary>
+        public static Vector3 ProjectAlongView(Vector3 eye, Vector3 forward, Vector3 point, float depth)
+        {
+            Vector3 dir = point - eye;
+            float along = Vector3.Dot(dir, forward);
+            return along > 1e-3f ? eye + dir * (depth / along) : point;
+        }
+
         void BeginLift()
         {
             Vector3 origin = LiftOrigin();
@@ -672,9 +685,23 @@ namespace StageFlying.VFX
             HandField f = default;
             if (!info.Tracked) return f;
             f.Active = true;
-            f.Pos = transform.position + handBoxCenter + Vector3.Scale(info.Normalised, handBoxExtents);
-            f.Vel = Vector3.Scale(info.NormalisedVelocity, handBoxExtents);
-            float curl = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.1f, 0.55f, info.Curl));
+            if (useViewRayHands && viewer)
+            {
+                // Projector mode: the rocks must react where the audience sees the hand on the wall,
+                // i.e. along Cam_LED's line of sight, at the depth the rocks live at (the hand box).
+                Vector3 eye = viewer.position, fwd = viewer.forward;
+                float depth = Vector3.Dot(transform.position + handBoxCenter - eye, fwd);
+                f.Pos = ProjectAlongView(eye, fwd, info.Position, depth);
+                f.Vel = info.Velocity * (depth / Mathf.Max(1e-3f, Vector3.Dot(info.Position - eye, fwd)));
+            }
+            else
+            {
+                f.Pos = transform.position + handBoxCenter + Vector3.Scale(info.Normalised, handBoxExtents);
+                f.Vel = Vector3.Scale(info.NormalisedVelocity, handBoxExtents);
+            }
+            // Unknown curl (body tracker): treat the hands as cupped while the levitate pose is held.
+            float c = info.CurlKnown ? info.Curl : (GestureBus.IsPose(levitatePose) ? 0.5f : 0f);
+            float curl = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.1f, 0.55f, c));
             f.Strength = Mathf.Lerp(openHandStrength, 1f, curl) * groundScale;
             return f;
         }

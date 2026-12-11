@@ -11,6 +11,7 @@
 // the same normalised frame as /stage/performer/pos, curl 0 open .. 1 fist) go into a locked
 // 2-element HandSample array without allocation; HandsMotion polls TryGetHand(). A hand whose
 // last packet is older than HandTimeout counts as untracked.
+// curl = -1 (CurlUnknown): the tracker cannot measure curl (projector body tracker); HandsMotion then reports CurlKnown = false.
 using System.Diagnostics;
 using OscJack;
 using UnityEngine;
@@ -31,7 +32,7 @@ namespace StageFlying
     {
         public bool tracked;         // tracker sees the hand (and the packet is fresh, see TryGetHand)
         public Vector3 position;     // normalised [-1, 1], same frame as PerformerSample.position
-        public float curl;           // 0 = flat open hand .. 1 = tight fist
+        public float curl;           // 0 = flat open hand .. 1 = tight fist; CurlUnknown (-1) = not measured
         public double time;          // receive time, seconds (Stopwatch clock)
         public int sequence;         // increments per packet of this hand (0 = none yet)
     }
@@ -58,6 +59,8 @@ namespace StageFlying
         public const int HandLeft = 0, HandRight = 1;
         /// <summary>A hand whose last packet is older than this (s) counts as untracked.</summary>
         public const double HandTimeout = 0.5;
+        /// <summary>Curl value meaning "not measured" (body tracker sends -1); kept as is, not clamped.</summary>
+        public const float CurlUnknown = -1f;
         /// <summary>A pose older than this (s) counts as none (sender resends it once per second).</summary>
         public const double GestureTimeout = 2.5;
         static readonly string[] LegacyPoses = { "open", "fist", "v" };
@@ -358,7 +361,7 @@ namespace StageFlying
                 ref HandSample h = ref _hands[index];
                 h.tracked = tracked;
                 if (hasPos) h.position = p;          // a "lost" packet without data keeps the last values
-                if (hasCurl) h.curl = Mathf.Clamp01(curl);
+                if (hasCurl) h.curl = curl < 0f ? CurlUnknown : Mathf.Clamp01(curl);
                 h.time = t;
                 h.sequence++;
                 _packetCount++;

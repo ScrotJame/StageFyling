@@ -63,17 +63,25 @@ namespace StageFlying.Cameras
             if (float.IsNaN(_planeDepth) || !Application.isPlaying) _planeDepth = targetZ;
             else _planeDepth = Mathf.Lerp(_planeDepth, targetZ, 1f - Mathf.Exp(-followSmoothing * Time.deltaTime));
 
-            Vector3 planePoint = stage ? stage.TransformPoint(new Vector3(0f, 0f, _planeDepth)) : new Vector3(0f, 0f, _planeDepth);
-            Vector3 planeNormal = stage ? stage.forward : Vector3.forward;
-            Transform t = ledCamera.transform;
-            float denom = Vector3.Dot(t.forward, planeNormal);
-            float d = Mathf.Abs(denom) > 1e-3f
-                ? Vector3.Dot(planePoint - t.position, planeNormal) / denom
-                : Vector3.Dot(planePoint - t.position, t.forward);
+            float d = DistanceToPlane(_planeDepth);
             FlightPlaneDistance = d;
 
             ledCamera.nearClipPlane = clipAtFlightPlane ? Mathf.Max(near, d + backGap) : near;
             ledCamera.farClipPlane = Mathf.Max(ledCamera.nearClipPlane + 1f, far);
+        }
+
+        /// <summary>Distance (m) along Cam_LED's forward axis to the flight plane at its resting depth (planeZ), ignoring followPerformerDepth.</summary>
+        public float RestingFlightPlaneDistance() => ledCamera ? DistanceToPlane(planeZ) : 0f;
+
+        float DistanceToPlane(float planeDepth)
+        {
+            Vector3 planePoint = stage ? stage.TransformPoint(new Vector3(0f, 0f, planeDepth)) : new Vector3(0f, 0f, planeDepth);
+            Vector3 planeNormal = stage ? stage.forward : Vector3.forward;
+            Transform t = ledCamera.transform;
+            float denom = Vector3.Dot(t.forward, planeNormal);
+            return Mathf.Abs(denom) > 1e-3f
+                ? Vector3.Dot(planePoint - t.position, planeNormal) / denom
+                : Vector3.Dot(planePoint - t.position, t.forward);
         }
 
         void OnDestroy() { if (_thumbDrawer) Destroy(_thumbDrawer); }

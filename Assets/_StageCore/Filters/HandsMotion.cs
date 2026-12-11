@@ -3,7 +3,8 @@
 //   OscPerformerReceiver.TryGetHand -> One-Euro filter (normalised position + curl) -> velocity
 //   -> short velocity extrapolation between samples -> StageCoordinateMapper.NormalisedToWorld
 // Publishes HandsState (Left / Right / Valid) and the shader globals _HandLeft / _HandRight
-// (xyz world metres, w curl 0 open .. 1 fist, w = -1 while the hand is untracked).
+// (xyz world metres, w curl 0 open .. 1 fist, w = -1 while the hand is untracked; a tracked hand
+// whose curl the tracker cannot measure (curl = -1 on OSC, CurlKnown = false) gets w = 0).
 // "Left" / "Right" are the person's real hands (the tracker corrects MediaPipe's mirrored
 // handedness). When a hand is lost it keeps its last position and its velocity decays to zero;
 // after a longer loss the filter restarts so a reappearing hand does not sweep across the stage.
@@ -21,6 +22,7 @@ namespace StageFlying
         public Vector3 Position;           // world metres via StageCoordinateMapper.NormalisedToWorld
         public Vector3 Velocity;           // world m/s
         public float Curl;                 // 0 open .. 1 fist, filtered
+        public bool CurlKnown;             // false: the tracker sent curl = -1 (cannot measure it); Curl is then 0
         public double LastSeen;            // OscPerformerReceiver.Now of the last tracked sample
     }
 
@@ -75,6 +77,7 @@ namespace StageFlying
             public int LastSequence;
             public double LastSampleTime;   // receive time of the last tracked sample
             public bool HasSample;          // the filters hold a value
+            public bool CurlKnown;          // the last tracked sample carried a measured curl
             public HandInfo Info;
 
             public void Reset()
@@ -84,6 +87,7 @@ namespace StageFlying
                 LastSequence = 0;
                 LastSampleTime = 0;
                 HasSample = false;
+                CurlKnown = false;
                 Info = default;
             }
         }
@@ -159,7 +163,9 @@ namespace StageFlying
                     if (restart) { h.Pos.Reset(); h.Curl.Reset(); }
                     float dt = restart ? 1f / 60f : Mathf.Clamp((float)(s.time - h.LastSampleTime), 1e-3f, 0.25f);
                     h.Pos.Filter(s.position, dt, positionFilter);
-                    h.Curl.Filter(s.curl, dt, curlFilter);
+                    h.CurlKnown = s.curl >= 0f;
+                    if (h.CurlKnown) h.Curl.Filter(s.curl, dt, curlFilter);
+                    else h.Curl.Reset(); // a later measured curl starts fresh instead of blending from -1
                     h.LastSampleTime = s.time;
                     h.HasSample = true;
                 }
@@ -176,7 +182,8 @@ namespace StageFlying
                 Vector3 nv = h.Pos.Velocity;
                 info.Normalised = h.Pos.Value + nv * ahead;
                 info.NormalisedVelocity = nv;
-                info.Curl = Mathf.Clamp01(h.Curl.Value);
+                info.CurlKnown = h.CurlKnown;
+                info.Curl = h.CurlKnown ? Mathf.Clamp01(h.Curl.Value) : 0f;
                 info.LastSeen = h.LastSampleTime;
                 info.Position = map.NormalisedToWorld(info.Normalised);
                 info.Velocity = WorldVelocity(map, info.Normalised, info.Position, nv);

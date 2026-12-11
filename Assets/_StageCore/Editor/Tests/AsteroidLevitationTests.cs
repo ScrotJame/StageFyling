@@ -17,6 +17,7 @@ namespace StageFlying.EditorTools.Tests
             HandsState.Left = new HandInfo
             {
                 Tracked = leftTracked,
+                CurlKnown = true,
                 Normalised = new Vector3(-0.3f, leftY, 0f),
                 NormalisedVelocity = new Vector3(0f, leftVy, 0f),
                 Curl = leftCurl,
@@ -24,6 +25,7 @@ namespace StageFlying.EditorTools.Tests
             HandsState.Right = new HandInfo
             {
                 Tracked = rightTracked,
+                CurlKnown = true,
                 Normalised = new Vector3(0.3f, rightY, 0f),
                 NormalisedVelocity = new Vector3(0f, rightVy, 0f),
                 Curl = rightCurl,

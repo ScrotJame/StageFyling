@@ -1,5 +1,6 @@
 // Maps normalised tracker space [-1, 1]^3 onto the virtual stage volume (default 12 x 8 x 6 m).
 // Place it on the "Stage" root; the stage floor centre is the transform position.
+// Projector mode (Level 2): see ProjectorMode; the same mapping feeds PerformerMotion and HandsMotion.
 using UnityEngine;
 
 namespace StageFlying
@@ -19,6 +20,18 @@ namespace StageFlying
         [Tooltip("Extra rotation applied to tracked orientation (sensor mounting offset), degrees.")]
         public Vector3 rotationOffset;
 
+        [Header("Projector mode (Level 2, set by ProjectorMode at runtime)")]
+        [Tooltip("Map normalised x, y onto projectorCamera's view (-1 / +1 = image edges) on a plane projectorDepth ahead; z is ignored.")]
+        public bool projectorMode;
+        public Camera projectorCamera;
+        [Tooltip("Distance (m) along projectorCamera's forward axis of the plane the points are placed on.")]
+        public float projectorDepth = 10f;
+
+        /// <summary>Normalised x, y are clamped to +-this in projector mode (slightly past the image edge).</summary>
+        public const float ProjectorLimit = 1.1f;
+
+        bool Projecting => projectorMode && projectorCamera;
+
         public static StageCoordinateMapper Instance { get; private set; }
 
         void OnEnable() => Instance = this;
@@ -27,6 +40,7 @@ namespace StageFlying
         /// <summary>Stage-local position (m) for a normalised sample. Floor = y 0.</summary>
         public Vector3 NormalisedToLocal(Vector3 n)
         {
+            if (Projecting) return transform.InverseTransformPoint(ProjectorWorld(n));
             n = Vector3.Scale(n, axisGain);
             n.x = Mathf.Clamp(n.x, -1f, 1f);
             n.y = Mathf.Clamp(n.y, -1f, 1f);
@@ -35,7 +49,16 @@ namespace StageFlying
             return new Vector3(n.x * half.x, margin + (n.y * 0.5f + 0.5f) * (stageSize.y - 2f * margin), n.z * half.z);
         }
 
-        public Vector3 NormalisedToWorld(Vector3 n) => transform.TransformPoint(NormalisedToLocal(n));
+        public Vector3 NormalisedToWorld(Vector3 n) =>
+            Projecting ? ProjectorWorld(n) : transform.TransformPoint(NormalisedToLocal(n));
+
+        /// <summary>Projector mode: normalised (x, y) -> the world point seen at that spot of projectorCamera's image.</summary>
+        Vector3 ProjectorWorld(Vector3 n)
+        {
+            float x = Mathf.Clamp(n.x * axisGain.x, -ProjectorLimit, ProjectorLimit);
+            float y = Mathf.Clamp(n.y * axisGain.y, -ProjectorLimit, ProjectorLimit);
+            return projectorCamera.ViewportToWorldPoint(new Vector3(x * 0.5f + 0.5f, y * 0.5f + 0.5f, projectorDepth));
+        }
 
         public Quaternion EulerToWorld(float pitch, float yaw, float roll) =>
             transform.rotation * Quaternion.Euler(rotationOffset) * Quaternion.Euler(pitch, yaw, roll);
