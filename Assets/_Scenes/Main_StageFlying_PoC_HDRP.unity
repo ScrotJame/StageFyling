@@ -598,6 +598,9 @@ MonoBehaviour:
   margin: 0.5
   axisGain: {x: 1, y: 1, z: 1}
   rotationOffset: {x: 0, y: 0, z: 0}
+  projectorMode: 0
+  projectorCamera: {fileID: 0}
+  projectorDepth: 10
 --- !u!4 &357719753
 Transform:
   m_ObjectHideFlags: 0
@@ -998,6 +1001,7 @@ GameObject:
   - component: {fileID: 474747885}
   - component: {fileID: 474747883}
   - component: {fileID: 474747884}
+  - component: {fileID: 474747886}
   m_Layer: 0
   m_Name: _Systems
   m_TagString: Untagged
@@ -1047,6 +1051,29 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &474747886
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 474747882}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1b2bfcdb22a17154bb2438bc09cae871, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StageFlying.Cameras.ProjectorMode
+  forceInEditor: 0
+  mapper: {fileID: 357719752}
+  rig: {fileID: 1080259262}
+  performer: {fileID: 468520914}
+  hideRenderers:
+  - {fileID: 949563673}
+  - {fileID: 1911044244}
+  hideObjects:
+  - {fileID: 451548139}
+  asteroids: {fileID: 2010002003}
+  depthBehindFlightPlane: 0.5
 --- !u!1 &525789325
 GameObject:
   m_ObjectHideFlags: 0
@@ -3540,6 +3567,7 @@ MonoBehaviour:
   containStiffness: 3
   handBoxCenter: {x: 0, y: 3.2, z: 8}
   handBoxExtents: {x: 10, y: 3.2, z: 6}
+  useViewRayHands: 0
   handRadius: 2.8
   handDrag: 4
   openHandStrength: 0.35
